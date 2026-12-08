@@ -97,3 +97,18 @@ def fake_cbis(tmp_path: Path) -> Path:
 
 def read_gray(path) -> np.ndarray:
     return cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+
+
+@pytest.fixture(scope="session")
+def fake_manifest() -> pd.DataFrame:
+    """1.500 hastalı sentetik manifest; P_MULTI hastası iki farklı sınıfa sahip (plan Task 3)."""
+    rng = np.random.default_rng(0)
+    rows = []
+    for i in range(1500):
+        pid = f"P_{i:05d}"
+        for j in range(int(rng.integers(1, 5))):
+            rows.append({"case_id": f"{pid}_{j}", "patient_id": pid,
+                         "label": int(rng.choice(4, p=[0.26, 0.22, 0.33, 0.19]))})
+    rows += [{"case_id": "P_MULTI_0", "patient_id": "P_MULTI", "label": 0},
+             {"case_id": "P_MULTI_1", "patient_id": "P_MULTI", "label": 3}]
+    return pd.DataFrame(rows)
