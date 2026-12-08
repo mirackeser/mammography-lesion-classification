@@ -1,0 +1,37 @@
+# Proje ayarları — değerler tasarım dokümanı ve Proje_V2.pdf ile birebir uyumludur.
+paths:
+  raw_root: ~/Datasets/cbis-ddsm        # Kaggle CBIS-DDSM (JPEG) klasörü — proje dışında
+  manifest: data/manifest.csv
+  exclusions: data/exclusions.csv
+  splits: data/splits.csv
+  processed_dir: data/processed/224
+  runs_dir: outputs/runs
+  predictions_dir: outputs/predictions
+  tables_dir: outputs/tables
+  figures_dir: outputs/figures
+data:
+  image_size: 224                       # PDF §4.2
+  num_classes: 4                        # PDF §2
+  split_ratios: [0.70, 0.15, 0.15]      # PDF §7 (train / val / test)
+  split_seed: 2026
+  split_candidates: 50
+  split_tolerance_pp: 2.0
+augment:                                # PDF §4.4 — yalnızca eğitim verisine
+  hflip_p: 0.5
+  rotation_deg: 10
+  translate: 0.05
+  scale: [0.9, 1.1]
+train:                                  # PDF §6
+  batch_size: 32
+  lr: 0.0001
+  min_epochs: 30
+  max_epochs: 50
+  patience: 10
+  seeds: [42, 43, 44]
+  main_seed: 42
+  num_workers: 4
+  pretrained: true
+models: [densenet121, efficientnet_b0, densenet121_cbam]
+cbam:
+  reduction: 16
+  kernel_size: 7

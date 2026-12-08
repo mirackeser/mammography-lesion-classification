@@ -1,0 +1,9 @@
+[project]
+name = "mamografi-4sinif"
+version = "0.1.0"
+description = "CBIS-DDSM dört sınıflı lezyon sınıflandırma (DenseNet121, EfficientNetB0, DenseNet121+CBAM)"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

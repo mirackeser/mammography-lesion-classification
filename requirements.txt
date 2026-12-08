@@ -1,0 +1,15 @@
+torch
+torchvision
+opencv-python-headless
+numpy
+pandas
+scikit-learn
+scipy
+matplotlib
+pyyaml
+tqdm
+pytest
+jupytext
+nbconvert
+nbformat
+ipykernel
