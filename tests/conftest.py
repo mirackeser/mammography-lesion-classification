@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 import pandas as pd
 import pytest
+import torch
 
 CASE_COLUMNS = ["patient_id", "left or right breast", "image view", "abnormality id",
                 "abnormality type", "pathology", "assessment", "subtlety",
@@ -140,3 +141,43 @@ def cached_split_df(tmp_path: Path) -> pd.DataFrame:
         cv2.imwrite(str(tmp_path / f"{cid}.png"),
                     np.random.default_rng(10 + i).integers(0, 255, (224, 224), dtype=np.uint8))
     return df
+
+
+class _TinyDS(torch.utils.data.Dataset):
+    """Rastgele 3×64×64 tensörlerden oluşan küçük dataset; case_ids özelliği taşır."""
+
+    def __init__(self, labels, seed=0):
+        g = torch.Generator().manual_seed(seed)
+        self.x = torch.randn(len(labels), 3, 64, 64, generator=g)
+        self.labels = list(labels)
+        self.case_ids = [f"c{i}" for i in range(len(labels))]
+
+    def __len__(self):
+        return len(self.labels)
+
+    def __getitem__(self, i):
+        return self.x[i], self.labels[i]
+
+
+@pytest.fixture
+def tiny_loaders():
+    """train/val/test: her biri 8 örnek, etiketler [0,1,2,3]*2, batch 4 (plan Task 6)."""
+    from torch.utils.data import DataLoader
+    return {s: DataLoader(_TinyDS([0, 1, 2, 3] * 2, seed=k), batch_size=4, shuffle=(s == "train"), num_workers=0)
+            for k, s in enumerate(("train", "val", "test"))}
+
+
+@pytest.fixture
+def tiny_eval_loader():
+    """4 örnek, etiketler 0..3, case_ids c0..c3, batch 2, karıştırma yok (plan Task 7 ve 9)."""
+    from torch.utils.data import DataLoader
+    return DataLoader(_TinyDS([0, 1, 2, 3], seed=7), batch_size=2, shuffle=False, num_workers=0)
+
+
+@pytest.fixture
+def cfg() -> dict:
+    import copy
+    from src.config import load_config
+    c = copy.deepcopy(load_config("config.yaml"))
+    c["train"].update(max_epochs=2, min_epochs=1, pretrained=False, num_workers=0)
+    return c
