@@ -1,0 +1,99 @@
+"""Testlerde kullanılan ortak, sentetik veri fixture'ları."""
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pandas as pd
+import pytest
+
+CASE_COLUMNS = ["patient_id", "left or right breast", "image view", "abnormality id",
+                "abnormality type", "pathology", "assessment", "subtlety",
+                "image file path", "cropped image file path", "ROI mask file path"]
+
+
+def _crop(seed: int) -> np.ndarray:
+    return np.random.default_rng(seed).integers(0, 255, (64, 48), dtype=np.uint8)
+
+
+def _mask() -> np.ndarray:
+    m = np.zeros((64, 48), np.uint8)
+    m[20:40, 10:30] = 255
+    return m
+
+
+@pytest.fixture
+def fake_cbis(tmp_path: Path) -> Path:
+    """Kaggle CBIS-DDSM yapısını taklit eden küçük bir veri klasörü (A–H satırları, plan Task 2)."""
+    root = tmp_path / "cbis"
+    (root / "csv").mkdir(parents=True)
+    dicom_rows = []
+
+    def add(uid, fname, img, desc, ref):
+        p = root / "jpeg" / uid / fname
+        p.parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(p), img)
+        dicom_rows.append({"image_path": f"CBIS-DDSM/jpeg/{uid}/{fname}", "SeriesDescription": desc,
+                           "SeriesInstanceUID": uid, "PatientID": ref})
+
+    def path(ref, uid, suffix=""):
+        return f"{ref}/1.3.STUDY/{uid}/000000.dcm{suffix}"
+
+    # A: normal
+    ra = "Mass-Training_P_00001_LCC_1"
+    add("S_A_CROP", "1-1.jpg", _crop(1), "cropped images", ra)
+    add("S_A_MASK", "1-1.jpg", _mask(), "ROI mask images", ra)
+    # B: kırpıntı ve maske yolları yer değiştirmiş
+    rb = "Mass-Training_P_00002_RMLO_1"
+    add("S_B_CROP", "1-1.jpg", _crop(2), "cropped images", rb)
+    add("S_B_MASK", "1-1.jpg", _mask(), "ROI mask images", rb)
+    # C: aynı seride iki dosya, maske "cropped images" diye yanlış etiketli; yollar "\n" ile bitiyor
+    rc = "Calc-Training_P_00001_LMLO_1"
+    add("S_C", "1-1.jpg", _mask(), "cropped images", rc)
+    add("S_C", "1-2.jpg", _crop(3), "ROI mask images", rc)
+    # D: normal
+    rd = "Calc-Test_P_00003_RCC_2"
+    add("S_D_CROP", "1-1.jpg", _crop(4), "cropped images", rd)
+    add("S_D_MASK", "1-1.jpg", _mask(), "ROI mask images", rd)
+    # E: iki seri de yalnızca maske
+    re_ = "Mass-Test_P_00004_LCC_1"
+    add("S_E1", "1-1.jpg", _mask(), "cropped images", re_)
+    add("S_E2", "1-1.jpg", _mask(), "ROI mask images", re_)
+    # F: seri UID'leri dicom_info'da yok
+    rf = "Calc-Test_P_00005_LCC_1"
+    # G: dicom_info PatientID başka vakayı gösteriyor
+    rg = "Mass-Training_P_00006_LCC_1"
+    add("S_G_CROP", "1-1.jpg", _crop(5), "cropped images", "Mass-Training_P_09999_LCC_1")
+    add("S_G_MASK", "1-1.jpg", _mask(), "ROI mask images", "Mass-Training_P_09999_LCC_1")
+    # H: dosya mass ama abnormality type 'calcification'
+    rh = "Mass-Training_P_00007_RCC_1"
+    add("S_H_CROP", "1-1.jpg", _crop(6), "cropped images", rh)
+    add("S_H_MASK", "1-1.jpg", _mask(), "ROI mask images", rh)
+
+    def case(pid, side, view, abn, atype, pathology, crop_uid, mask_uid, ref, suffix=""):
+        return [pid, side, view, abn, atype, pathology, 4, 3, f"{ref}/full.dcm",
+                path(ref, crop_uid, suffix), path(ref, mask_uid, suffix)]
+
+    mass_train = [
+        case("P_00001", "LEFT", "CC", 1, "mass", "MALIGNANT", "S_A_CROP", "S_A_MASK", ra),
+        case("P_00002", "RIGHT", "MLO", 1, "mass", "BENIGN", "S_B_MASK", "S_B_CROP", rb),
+        case("P_00006", "LEFT", "CC", 1, "mass", "BENIGN", "S_G_CROP", "S_G_MASK", rg),
+        case("P_00007", "RIGHT", "CC", 1, "calcification", "BENIGN", "S_H_CROP", "S_H_MASK", rh),
+    ]
+    mass_test = [case("P_00004", "LEFT", "CC", 1, "mass", "BENIGN", "S_E1", "S_E2", re_)]
+    calc_train = [case("P_00001", "LEFT", "MLO", 1, "calcification", "BENIGN_WITHOUT_CALLBACK",
+                       "S_C", "S_C", rc, suffix="\n")]
+    calc_test = [
+        case("P_00003", "RIGHT", "CC", 2, "calcification", "MALIGNANT", "S_D_CROP", "S_D_MASK", rd),
+        case("P_00005", "LEFT", "CC", 1, "calcification", "BENIGN", "S_F_X", "S_F_Y", rf),
+    ]
+    for name, rows in [("mass_case_description_train_set.csv", mass_train),
+                       ("mass_case_description_test_set.csv", mass_test),
+                       ("calc_case_description_train_set.csv", calc_train),
+                       ("calc_case_description_test_set.csv", calc_test)]:
+        pd.DataFrame(rows, columns=CASE_COLUMNS).to_csv(root / "csv" / name, index=False)
+    pd.DataFrame(dicom_rows).to_csv(root / "csv" / "dicom_info.csv", index=False)
+    return root
+
+
+def read_gray(path) -> np.ndarray:
+    return cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
