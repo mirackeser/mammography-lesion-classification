@@ -112,3 +112,31 @@ def fake_manifest() -> pd.DataFrame:
     rows += [{"case_id": "P_MULTI_0", "patient_id": "P_MULTI", "label": 0},
              {"case_id": "P_MULTI_1", "patient_id": "P_MULTI", "label": 3}]
     return pd.DataFrame(rows)
+
+
+@pytest.fixture
+def aug() -> dict:
+    from src.config import load_config
+    return load_config("config.yaml")["augment"]
+
+
+@pytest.fixture
+def small_manifest(tmp_path: Path) -> pd.DataFrame:
+    """3 satır: case_id + gerçek PNG dosyalarına işaret eden crop_path (80×50)."""
+    rows = []
+    for i in range(3):
+        p = tmp_path / "raw" / f"crop{i}.png"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(p), np.random.default_rng(i).integers(0, 255, (80, 50), dtype=np.uint8))
+        rows.append({"case_id": f"case{i}", "crop_path": str(p)})
+    return pd.DataFrame(rows)
+
+
+@pytest.fixture
+def cached_split_df(tmp_path: Path) -> pd.DataFrame:
+    """3 satırlık bölme tablosu; her case_id için tmp_path/<case_id>.png (224×224) yazılır."""
+    df = pd.DataFrame({"case_id": ["a", "b", "c"], "label": [0, 2, 3], "split": ["train"] * 3})
+    for i, cid in enumerate(df.case_id):
+        cv2.imwrite(str(tmp_path / f"{cid}.png"),
+                    np.random.default_rng(10 + i).integers(0, 255, (224, 224), dtype=np.uint8))
+    return df
