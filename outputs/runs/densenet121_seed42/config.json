@@ -1,0 +1,62 @@
+{
+  "paths": {
+    "raw_root": "~/Datasets/cbis-ddsm",
+    "manifest": "data/manifest.csv",
+    "exclusions": "data/exclusions.csv",
+    "splits": "data/splits.csv",
+    "processed_dir": "data/processed/224",
+    "runs_dir": "outputs/runs",
+    "predictions_dir": "outputs/predictions",
+    "tables_dir": "outputs/tables",
+    "figures_dir": "outputs/figures"
+  },
+  "data": {
+    "image_size": 224,
+    "num_classes": 4,
+    "split_ratios": [
+      0.7,
+      0.15,
+      0.15
+    ],
+    "split_seed": 2026,
+    "split_candidates": 50,
+    "split_tolerance_pp": 2.0
+  },
+  "augment": {
+    "hflip_p": 0.5,
+    "rotation_deg": 10,
+    "translate": 0.05,
+    "scale": [
+      0.9,
+      1.1
+    ]
+  },
+  "train": {
+    "batch_size": 32,
+    "lr": 0.0001,
+    "min_epochs": 30,
+    "max_epochs": 50,
+    "patience": 10,
+    "seeds": [
+      42,
+      43,
+      44
+    ],
+    "main_seed": 42,
+    "num_workers": 4,
+    "pretrained": true
+  },
+  "models": [
+    "densenet121",
+    "efficientnet_b0",
+    "densenet121_cbam"
+  ],
+  "cbam": {
+    "reduction": 16,
+    "kernel_size": 7
+  },
+  "model": "densenet121",
+  "seed": 42,
+  "torch": "2.15.0",
+  "torchvision": "0.29.2"
+}
