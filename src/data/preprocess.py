@@ -30,15 +30,18 @@ def preprocess_image(path: Path, size: int = 224) -> np.ndarray:
     return resize_square(pad_to_square(img), size)
 
 
-def build_cache(manifest: pd.DataFrame, out_dir: Path, size: int = 224) -> int:
-    """Her satır için <out_dir>/<case_id>.png yazar; var olanları atlar. Yazılan dosya sayısını döndürür."""
-    out_dir = Path(out_dir)
+def build_cache(manifest: pd.DataFrame, out_dir: Path, raw_root: Path, size: int = 224) -> int:
+    """Her satır için <out_dir>/<case_id>.png yazar; var olanları atlar. Yazılan dosya sayısını döndürür.
+
+    manifest["crop_path"] raw_root'a göredir; okunan dosya raw_root / crop_path olur.
+    """
+    out_dir, raw_root = Path(out_dir), Path(raw_root)
     out_dir.mkdir(parents=True, exist_ok=True)
     written = 0
     for case_id, crop_path in zip(manifest["case_id"], manifest["crop_path"]):
         target = out_dir / f"{case_id}.png"
         if target.exists():
             continue
-        cv2.imwrite(str(target), preprocess_image(Path(crop_path), size))
+        cv2.imwrite(str(target), preprocess_image(raw_root / crop_path, size))
         written += 1
     return written

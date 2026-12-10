@@ -142,7 +142,8 @@ def build_manifest(raw_root: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
                 "breast_side": side, "view": view, "abnormality_id": abn,
                 "lesion_type": lesion_type, "pathology_raw": pathology,
                 "label": label, "label_name": CLASS_NAMES[label],
-                "official_split": official_split, "crop_path": path,
+                "official_split": official_split,
+                "crop_path": Path(path).relative_to(raw_root).as_posix(),    # raw_root'a göre, POSIX
                 "image_h": h, "image_w": w,
                 "assessment": r.get("assessment"), "subtlety": r.get("subtlety"),
             })

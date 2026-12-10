@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pandas as pd
@@ -23,10 +25,18 @@ def test_build_manifest_resolves_crops_and_logs_exclusions(fake_cbis):
     m, ex = build_manifest(fake_cbis)
     assert len(m) == 4 and len(ex) == 4
     assert sorted(ex["reason"]) == ["case_mismatch", "no_candidates", "only_masks", "type_mismatch"]
-    assert all(not is_binary_mask(read_gray(p)) for p in m["crop_path"])
+    assert all(not is_binary_mask(read_gray(fake_cbis / p)) for p in m["crop_path"])
     by_id = m.set_index("case_id")
     assert by_id.loc["mass_train_P_00002_RIGHT_MLO_1", "label"] == 0    # B: yer değişmiş yollar
     assert by_id.loc["calc_train_P_00001_LEFT_MLO_1", "label"] == 2     # C: BWC + yanlış etiketli seri
+
+
+def test_manifest_crop_paths_are_relative_posix(fake_cbis):
+    m, _ = build_manifest(fake_cbis)
+    for p in m["crop_path"]:
+        assert not Path(p).is_absolute() and "\\" not in p and p.startswith("jpeg/")
+        assert (fake_cbis / p).is_file()
+    assert str(fake_cbis) not in "".join(m["crop_path"])
 
 
 def test_manifest_schema_and_identity(fake_cbis):

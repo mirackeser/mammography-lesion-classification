@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
@@ -35,6 +37,18 @@ def test_preprocess_missing_file_raises(tmp_path):
 
 
 def test_build_cache_writes_then_skips(tmp_path, small_manifest):
-    assert build_cache(small_manifest, tmp_path / "c") == 3
-    assert build_cache(small_manifest, tmp_path / "c") == 0
+    raw = tmp_path / "raw"
+    assert build_cache(small_manifest, tmp_path / "c", raw) == 3
+    assert build_cache(small_manifest, tmp_path / "c", raw) == 0
     assert cv2.imread(str(tmp_path / "c" / "case0.png"), cv2.IMREAD_GRAYSCALE).shape == (224, 224)
+
+
+def test_build_cache_joins_raw_root(tmp_path, small_manifest):
+    """crop_path göreli: yol raw_root ile birleştirilir; yanlış kök dosyayı bulamaz."""
+    assert not Path(small_manifest["crop_path"][0]).is_absolute()
+    with pytest.raises(FileNotFoundError):
+        build_cache(small_manifest, tmp_path / "c1", tmp_path / "baska_kok")
+    build_cache(small_manifest, tmp_path / "c2", tmp_path / "raw")
+    expected = preprocess_image(tmp_path / "raw" / "jpeg" / "crop1.png", 224)
+    got = cv2.imread(str(tmp_path / "c2" / "case1.png"), cv2.IMREAD_GRAYSCALE)
+    assert np.array_equal(got, expected)

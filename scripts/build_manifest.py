@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.config import load_config  # noqa: E402
+from src.config import load_config, resolve_raw_root  # noqa: E402
 from src.data.manifest import CASE_FILES, build_manifest, class_count_table  # noqa: E402
 
 
@@ -17,7 +17,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="config.yaml")
     cfg = load_config(ap.parse_args().config)
-    raw = Path(cfg["paths"]["raw_root"])
+    raw = resolve_raw_root(cfg)
 
     manifest, exclusions = build_manifest(raw)
     total = sum(len(pd.read_csv(raw / "csv" / f)) for f, _, _ in CASE_FILES)

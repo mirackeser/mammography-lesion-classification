@@ -123,13 +123,13 @@ def aug() -> dict:
 
 @pytest.fixture
 def small_manifest(tmp_path: Path) -> pd.DataFrame:
-    """3 satır: case_id + gerçek PNG dosyalarına işaret eden crop_path (80×50)."""
+    """3 satır: case_id + raw_root (tmp_path/"raw") altındaki PNG dosyalarına göreli crop_path (80×50)."""
     rows = []
     for i in range(3):
-        p = tmp_path / "raw" / f"crop{i}.png"
+        p = tmp_path / "raw" / "jpeg" / f"crop{i}.png"
         p.parent.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(p), np.random.default_rng(i).integers(0, 255, (80, 50), dtype=np.uint8))
-        rows.append({"case_id": f"case{i}", "crop_path": str(p)})
+        rows.append({"case_id": f"case{i}", "crop_path": f"jpeg/crop{i}.png"})
     return pd.DataFrame(rows)
 
 
