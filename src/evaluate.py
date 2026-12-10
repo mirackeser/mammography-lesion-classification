@@ -16,12 +16,20 @@ CORNER_LABEL = "Performans Ölçütü"
 
 
 @torch.no_grad()
-def predict(model, loader, device) -> pd.DataFrame:
-    """Yükleyicideki her örnek için gerçek etiket, tahmin ve sınıf olasılıklarını döndürür."""
+def predict(model, loader, device, tta: bool = False) -> pd.DataFrame:
+    """Yükleyicideki her örnek için gerçek etiket, tahmin ve sınıf olasılıklarını döndürür.
+
+    tta=True: görüntünün ve yatay ayna görüntüsünün (genişlik ekseni, son eksen) softmax olasılıklarının
+    ortalaması. İki olasılık vektörünün ortalaması olduğundan satır toplamı yine 1'dir.
+    """
     model.to(device).eval()
     ys, probs = [], []
     for x, y in loader:
-        probs.append(predict_proba(model(x.to(device))).cpu().numpy())
+        x = x.to(device)
+        p = predict_proba(model(x))
+        if tta:
+            p = (p + predict_proba(model(torch.flip(x, dims=[-1])))) / 2
+        probs.append(p.cpu().numpy())
         ys.append(np.asarray(y))
     probs = np.concatenate(probs)
     y_true = np.concatenate(ys)
@@ -103,6 +111,15 @@ def build_seed_runs_table(metrics_by_run: dict, models: list[str], seeds: list[i
         rows.append([DISPLAY_NAMES[n], "Ortalama", *arr.mean(axis=0)])
         rows.append([DISPLAY_NAMES[n], "Std (ddof=1)", *std])
     return pd.DataFrame(rows, columns=["Model", "Tohum", *PDF_METRIC_ROWS]).round(4)
+
+
+def build_selection_table(y_true, y_pred_by_name: dict) -> pd.DataFrame:
+    """"En iyi nihai sistem" seçimi için aday başına Accuracy ve Macro F1 (doğrulama tahminleriyle kullanılır)."""
+    rows = {}
+    for name, y_pred in y_pred_by_name.items():
+        m = compute_metrics(y_true, y_pred)
+        rows[name] = [m["accuracy"], m["macro_f1"]]
+    return pd.DataFrame.from_dict(rows, orient="index", columns=["Accuracy", "Macro F1-Score"])
 
 
 def check_runs_complete(runs_dir: Path, models: list, seeds: list) -> list:

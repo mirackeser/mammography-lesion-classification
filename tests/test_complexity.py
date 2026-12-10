@@ -36,3 +36,19 @@ class _StallOnce(nn.Module):
 def test_inference_time_is_robust_to_one_stall():
     ms = inference_ms_per_image(_StallOnce(stall_call=4), torch.device("cpu"), 0, 11)
     assert ms < 5
+
+
+class _ShapeRecorder(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.shapes = set()
+
+    def forward(self, x):
+        self.shapes.add(tuple(x.shape))
+        return x
+
+
+def test_inference_time_uses_given_image_size():
+    m = _ShapeRecorder()
+    inference_ms_per_image(m, torch.device("cpu"), 0, 2, image_size=448)
+    assert m.shapes == {(1, 3, 448, 448)}

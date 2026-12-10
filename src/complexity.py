@@ -17,14 +17,15 @@ def checkpoint_size_mb(path: Path) -> float:
     return Path(path).stat().st_size / 1024 ** 2
 
 
-def inference_ms_per_image(model: nn.Module, device: torch.device, n_warmup: int = 10, n_runs: int = 50) -> float:
-    """Batch 1, 3x224x224 girdi ile görüntü başına medyan çıkarım gecikmesi (ms).
+def inference_ms_per_image(model: nn.Module, device: torch.device, n_warmup: int = 10, n_runs: int = 50,
+                           image_size: int = 224) -> float:
+    """Batch 1, 3×image_size×image_size girdi ile görüntü başına medyan çıkarım gecikmesi (ms).
 
     Her ileri geçiş ayrı ölçülür (öncesinde ve sonrasında senkronizasyon); medyan, geçici
     takılmalara (başka iş, ısıl kısıtlama) karşı ortalamadan daha dayanıklıdır.
     """
     model = model.to(device).eval()
-    x = torch.randn(1, 3, 224, 224, device=device)
+    x = torch.randn(1, 3, image_size, image_size, device=device)
     times = []
     with torch.no_grad():
         for _ in range(n_warmup):

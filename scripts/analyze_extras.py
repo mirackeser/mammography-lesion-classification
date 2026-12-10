@@ -1,6 +1,8 @@
 """Ek analizler: McNemar, bootstrap güven aralığı, karmaşıklık tablosu, ROC/AUC ve topluluk (soft voting).
 
-Hepsi ana tohumun (cfg["train"]["main_seed"]) tahmin dosyalarından üretilir.
+Hepsi ana tohumun (cfg["train"]["main_seed"]) tahmin dosyalarından üretilir. Ayrıca "en iyi nihai sistem"
+seçimi için tables/selection_val.csv yazılır: üç model ve topluluğun DOĞRULAMA Accuracy ve Macro F1'i
+(predictions_dir/val/). Test seti bu seçimde kullanılmaz.
 
 Kullanım:
   python scripts/analyze_extras.py
@@ -23,8 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.complexity import checkpoint_size_mb, count_parameters, inference_ms_per_image  # noqa: E402
 from src.config import load_config  # noqa: E402
 from src.data.labels import CLASS_NAMES  # noqa: E402
-from src.evaluate import compute_metrics  # noqa: E402
-from src.models.factory import DISPLAY_NAMES, MODEL_NAMES, build_model  # noqa: E402
+from src.evaluate import build_selection_table, compute_metrics  # noqa: E402
+from src.models.factory import DISPLAY_NAMES, MODEL_NAMES, build_model_from_cfg  # noqa: E402
 from src.stats import bootstrap_ci, mcnemar_test, paired_bootstrap_diff, roc_auc_ovr, soft_vote  # noqa: E402
 from src.train import get_device  # noqa: E402
 from src.viz_extras import plot_roc  # noqa: E402
@@ -107,9 +109,10 @@ def main() -> None:
         run_dir = Path(paths["runs_dir"]) / f"{m}_seed{seed}"
         tt = json.loads((run_dir / "train_time.json").read_text())
         rows[DISPLAY_NAMES[m]] = [
-            count_parameters(build_model(m, pretrained=False)),
+            count_parameters(build_model_from_cfg(m, cfg, pretrained=False)),
             checkpoint_size_mb(run_dir / "best.pt"),
-            inference_ms_per_image(build_model(m, pretrained=False), device),
+            inference_ms_per_image(build_model_from_cfg(m, cfg, pretrained=False), device,
+                                   image_size=cfg["data"]["image_size"]),
             tt["total_s"] / 60,
             tt["sec_per_epoch"],
             device.type,
@@ -139,6 +142,16 @@ def main() -> None:
                                  columns=["Accuracy", "Macro Precision", "Macro Recall", "Macro F1-Score"]).round(4)
     ens.to_csv(tables / "ensemble.csv")
 
+    # 6) "En iyi nihai sistem" seçimi: yalnızca doğrulama tahminleri (test seti kullanılmaz)
+    val_preds = load_aligned_predictions(Path(paths["predictions_dir"]) / "val", seed)
+    val_true = val_preds[MODEL_NAMES[0]]["y_true"].to_numpy()
+    val_cands = {DISPLAY_NAMES[m]: d["y_pred"].to_numpy() for m, d in val_preds.items()}
+    val_cands[ENSEMBLE_NAME] = np.argmax(soft_vote([d[PROB_COLS].to_numpy() for d in val_preds.values()]), axis=1)
+    sel = build_selection_table(val_true, val_cands)
+    sel.index.name = "Aday"
+    sel.to_csv(tables / "selection_val.csv")
+    best_val = sel["Macro F1-Score"].idxmax()
+
     print(f"Ek analizler tamamlandı (tohum {seed}, {len(y_true)} test örneği).")
     for _, r in mcn.iterrows():
         print(f"  McNemar {r['Model A']} - {r['Model B']}: b={r['b']}, c={r['c']}, p={r['p_value']:.4f} ({r['method']})")
@@ -146,6 +159,8 @@ def main() -> None:
           f"en iyi tek model {ens.iloc[:3]['Accuracy'].max():.4f}")
     print(f"  Bootstrap: {resample_label} düzeyinde, n_boot={N_BOOT}; "
           f"fark aralığı 0'ı içermeyen çift/metrik sayısı {int((diff['0 aralıkta mı'] == 'hayır').sum())}/{len(diff)}")
+    print(f"  Doğrulama seçimi (selection_val.csv, {len(val_true)} örnek): en yüksek Macro F1 {best_val} "
+          f"({sel.loc[best_val, 'Macro F1-Score']:.4f})")
     print(f"  Çıktılar: {tables} ve {figures}")
 
 

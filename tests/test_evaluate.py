@@ -2,8 +2,12 @@ import numpy as np
 import pytest
 import torch
 
+from torch import nn
+from torch.utils.data import DataLoader
+
 from src.evaluate import (build_pdf_comparison_table, build_seed_runs_table, build_seed_summary_table,
-                          check_runs_complete, compute_metrics, hierarchical_accuracy, per_class_table, predict)
+                          build_selection_table, check_runs_complete, compute_metrics, hierarchical_accuracy,
+                          per_class_table, predict)
 from src.models.factory import build_model
 
 YT, YP = [0, 0, 1, 1, 2, 2, 3, 3], [0, 1, 1, 1, 2, 3, 3, 3]
@@ -94,3 +98,73 @@ def test_predict_case_id_count_mismatch(tiny_eval_loader):
     tiny_eval_loader.dataset.case_ids = ["c0"]
     with pytest.raises(ValueError):
         predict(build_model("densenet121", pretrained=False), tiny_eval_loader, torch.device("cpu"))
+
+
+class _TensorDS(torch.utils.data.Dataset):
+    """Verilen girdi tensörleri; case_ids özelliği taşır (predict bunu bekler)."""
+
+    def __init__(self, x: torch.Tensor):
+        self.x, self.labels = x, [i % 4 for i in range(len(x))]
+        self.case_ids = [f"t{i}" for i in range(len(x))]
+
+    def __len__(self):
+        return len(self.x)
+
+    def __getitem__(self, i):
+        return self.x[i], self.labels[i]
+
+
+def _loader(x: torch.Tensor) -> DataLoader:
+    return DataLoader(_TensorDS(x), batch_size=3, shuffle=False, num_workers=0)
+
+
+class _EdgeColumns(nn.Module):
+    """Sol ve sağ kenar sütunlarına farklı bakan (yatay çevirmeye asimetrik) model."""
+
+    def forward(self, x):
+        left, right = x[..., 0].mean(dim=(1, 2)), x[..., -1].mean(dim=(1, 2))
+        return torch.stack([left, right, left - right, torch.zeros_like(left)], dim=1)
+
+
+class _FirstColumnMean(nn.Module):
+    """Logit = [ilk sütunun ortalaması, 0, 0, 0]."""
+
+    def forward(self, x):
+        m = x[..., 0].mean(dim=(1, 2))
+        return torch.stack([m, *[torch.zeros_like(m)] * 3], dim=1)
+
+
+PCOLS = ["p0", "p1", "p2", "p3"]
+
+
+def test_predict_tta_probs_sum_to_one_and_symmetric():
+    torch.manual_seed(0)
+    half = torch.randn(5, 3, 32, 32)
+    sym = half + torch.flip(half, dims=[-1])                          # yatay çevirmeye simetrik girdi
+    net = build_model("densenet121", pretrained=False).eval()
+    plain, tta = (predict(net, _loader(sym), torch.device("cpu"), tta=t) for t in (False, True))
+    assert np.allclose(plain[PCOLS], tta[PCOLS], atol=1e-6)
+
+    asym = torch.randn(5, 3, 32, 32)
+    plain, tta = (predict(_EdgeColumns(), _loader(asym), torch.device("cpu"), tta=t) for t in (False, True))
+    assert not np.allclose(plain[PCOLS], tta[PCOLS], atol=1e-3)
+    for df in (plain, tta):
+        assert np.allclose(df[PCOLS].sum(axis=1), 1, atol=1e-6)
+        assert (df["y_pred"] == df[PCOLS].to_numpy().argmax(1)).all()
+
+
+def test_predict_tta_flips_width_axis():
+    a, b = 2.0, -1.0
+    x = torch.zeros(2, 3, 8, 6)                                       # H ≠ W: yükseklik ekseniyle karışmaz
+    x[..., 0], x[..., -1] = a, b
+    df = predict(_FirstColumnMean(), _loader(x), torch.device("cpu"), tta=True)
+    p0 = lambda m: float(torch.softmax(torch.tensor([m, 0.0, 0.0, 0.0]), 0)[0])
+    assert np.allclose(df["p0"], (p0(a) + p0(b)) / 2, atol=1e-6)      # ilk sütun + (çevrilmiş) son sütun
+    assert not np.isclose(p0(a), (p0(a) + p0(b)) / 2)
+
+
+def test_selection_table_accuracy_and_macro_f1():
+    t = build_selection_table(YT, {"A": YP, "B": YT})
+    assert list(t.columns) == ["Accuracy", "Macro F1-Score"] and list(t.index) == ["A", "B"]
+    assert t.loc["A", "Accuracy"] == 0.75 and t.loc["A", "Macro F1-Score"] == pytest.approx(compute_metrics(YT, YP)["macro_f1"])
+    assert t.loc["B", "Macro F1-Score"] == 1.0

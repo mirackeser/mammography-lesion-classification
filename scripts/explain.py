@@ -30,7 +30,7 @@ from src.data.dataset import CBISDataset  # noqa: E402
 from src.explain import (GradCAM, align_predictions, best_model_by_macro_f1, cbam_spatial_maps,  # noqa: E402
                          embed_2d, extract_features, sample_wrong_by_class, select_cases)
 from src.data.labels import CLASS_NAMES  # noqa: E402
-from src.models.factory import DISPLAY_NAMES, build_model  # noqa: E402
+from src.models.factory import DISPLAY_NAMES, build_model_from_cfg  # noqa: E402
 from src.train import get_device  # noqa: E402
 from src.viz_explain import (cbam_title, gradcam_title, plot_cbam_maps, plot_embedding,  # noqa: E402
                              plot_error_gallery, plot_gradcam_grid)
@@ -43,8 +43,7 @@ CLASS_SLUGS = ["benign_mass", "malignant_mass", "benign_calcification", "maligna
 
 
 def load_model(name: str, cfg: dict, ckpt: Path, device: torch.device) -> torch.nn.Module:
-    model = build_model(name, cfg["data"]["num_classes"], pretrained=False,
-                        cbam_reduction=cfg["cbam"]["reduction"], cbam_kernel=cfg["cbam"]["kernel_size"])
+    model = build_model_from_cfg(name, cfg, pretrained=False)
     model.load_state_dict(torch.load(ckpt, map_location=device))
     return model.to(device).eval()
 

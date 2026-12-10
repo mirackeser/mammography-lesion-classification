@@ -1,5 +1,8 @@
 """Eğitilmiş bütün koşuları test kümesinde değerlendirir; PDF tablolarını ve temel grafikleri üretir.
 
+Doğrulama tahminleri de predictions_dir/val/<koşu>.csv dosyalarına yazılır ("en iyi nihai sistem" seçimi
+yalnızca doğrulama setiyle yapılır). eval.tta config'te true ise tahminler TTA (yatay ayna) ile alınır.
+
 Kullanım:
   python scripts/evaluate_all.py
   python scripts/evaluate_all.py --config config.yaml
@@ -22,7 +25,7 @@ from src.data.dataset import make_loaders  # noqa: E402
 from src.data.labels import CLASS_NAMES  # noqa: E402
 from src.evaluate import (build_pdf_comparison_table, build_seed_runs_table, build_seed_summary_table,  # noqa: E402
                           check_runs_complete, compute_metrics, hierarchical_accuracy, per_class_table, predict)
-from src.models.factory import DISPLAY_NAMES, build_model  # noqa: E402
+from src.models.factory import DISPLAY_NAMES, build_model_from_cfg  # noqa: E402
 from src.train import get_device  # noqa: E402
 from src.viz import (plot_confusion_matrix, plot_history, plot_history_overlay, plot_metric_bars,  # noqa: E402
                      plot_per_class_f1)
@@ -45,20 +48,23 @@ def main() -> None:
         sys.exit(f"HATA: şu koşular eksik (best.pt ya da train_time.json yok): {', '.join(missing)}. "
                  f"Önce eğitimi tamamlayın (python scripts/run_all.py).")
 
-    for d in (pred_dir, tables_dir, figures_dir):
+    val_pred_dir = pred_dir / "val"
+    for d in (pred_dir, val_pred_dir, tables_dir, figures_dir):
         d.mkdir(parents=True, exist_ok=True)
 
     device = get_device()
+    tta = bool(cfg.get("eval", {}).get("tta", False))
     splits = pd.read_csv(paths["splits"])
     metrics_by_run: dict = {}
     for seed in seeds:
-        test_loader = make_loaders(splits, Path(paths["processed_dir"]), cfg, seed)["test"]
+        loaders = make_loaders(splits, Path(paths["processed_dir"]), cfg, seed)
         for name in models:
             run = f"{name}_seed{seed}"
-            print(f"Değerlendiriliyor: {run} ({device})")
-            model = build_model(name, pretrained=False)
+            print(f"Değerlendiriliyor: {run} ({device}, TTA {'açık' if tta else 'kapalı'})")
+            model = build_model_from_cfg(name, cfg, pretrained=False)
             model.load_state_dict(torch.load(runs_dir / run / "best.pt", map_location=device))
-            df = predict(model, test_loader, device)
+            predict(model, loaders["val"], device, tta=tta).to_csv(val_pred_dir / f"{run}.csv", index=False)
+            df = predict(model, loaders["test"], device, tta=tta)
             df.to_csv(pred_dir / f"{run}.csv", index=False)
             m = compute_metrics(df["y_true"], df["y_pred"], cfg["data"]["num_classes"])
             (tables_dir / f"metrics_{run}.json").write_text(json.dumps(m, indent=2), encoding="utf-8")
@@ -104,7 +110,7 @@ def main() -> None:
 
     print(f"\nPDF karşılaştırma tablosu (ana tohum {main_seed}):")
     print(table.to_string())
-    print(f"\nTablolar: {tables_dir}\nŞekiller: {figures_dir}\nTahminler: {pred_dir}")
+    print(f"\nTablolar: {tables_dir}\nŞekiller: {figures_dir}\nTahminler: {pred_dir} (doğrulama: {val_pred_dir})")
 
 
 if __name__ == "__main__":
