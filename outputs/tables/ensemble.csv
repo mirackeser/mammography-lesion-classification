@@ -1,0 +1,5 @@
+,Accuracy,Macro Precision,Macro Recall,Macro F1-Score
+DenseNet121,0.6182,0.6147,0.6132,0.6117
+EfficientNetB0,0.6499,0.6451,0.6416,0.6377
+DenseNet121 + CBAM,0.6369,0.6336,0.6317,0.6218
+Topluluk (soft voting),0.6685,0.6645,0.6623,0.6582

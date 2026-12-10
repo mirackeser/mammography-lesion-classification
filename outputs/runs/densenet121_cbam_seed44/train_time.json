@@ -1,0 +1,8 @@
+{
+  "total_s": 959.8819691249955,
+  "sec_per_epoch": 31.99606563749985,
+  "epochs_run": 30,
+  "best_epoch": 3,
+  "device": "mps",
+  "machine": "arm64 | macOS-26.3.1-arm64-arm-64bit"
+}
