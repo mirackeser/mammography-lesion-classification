@@ -1,0 +1,48 @@
+# Arama tabanı (v2, adım R1): v1 değerleri + izlenen ölçüt val_macro_f1 (en yüksek) ve ReduceLROnPlateau; TTA kapalı.
+# scripts/search.py her adımı bu dosyanın üzerine noktalı override'larla kurar; adım klasörleri --out altındadır.
+# PDF'in sabitlediği değerler (Adam, lr 1e-4, batch 16/32, 30–50 epoch, 4 artırma, aynı bölme) değişmez.
+paths:
+  raw_root: ~/Datasets/cbis-ddsm
+  manifest: data/manifest.csv
+  exclusions: data/exclusions.csv
+  splits: data/splits.csv
+  processed_dir: data/processed/224
+  runs_dir: outputs/search
+  predictions_dir: outputs/search/predictions
+  tables_dir: outputs/search/tables
+  figures_dir: outputs/search/figures
+  logs_dir: outputs/logs
+data:
+  image_size: 224
+  num_classes: 4
+  split_ratios: [0.70, 0.15, 0.15]
+  split_seed: 2026
+  split_candidates: 50
+  split_tolerance_pp: 2.0
+augment:
+  hflip_p: 0.5
+  rotation_deg: 10
+  translate: 0.05
+  scale: [0.9, 1.1]
+train:
+  batch_size: 32
+  lr: 0.0001
+  min_epochs: 30
+  max_epochs: 50
+  patience: 10
+  seeds: [42, 43, 44]
+  main_seed: 42
+  num_workers: 4
+  pretrained: true
+  monitor: val_macro_f1                 # R1 (M): checkpoint ve early stopping en yüksek doğrulama macro F1'i
+  scheduler:                            # R1 (S): ReduceLROnPlateau, izlenen ölçütle aynı yönde
+    type: plateau
+    factor: 0.5
+    patience: 3
+    min_lr: 1.0e-6
+models: [densenet121, efficientnet_b0, densenet121_cbam]
+cbam:
+  reduction: 16
+  kernel_size: 7
+eval:
+  tta: false
