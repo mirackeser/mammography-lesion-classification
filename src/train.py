@@ -1,9 +1,14 @@
 """Ortak eğitim döngüsü (PDF §6). Üç model de birebir aynı kodla eğitilir.
 
-- Optimizer: Adam (lr = 1e-4)
-- Kayıp: sınıf ağırlıklı Cross Entropy  (softmax + categorical cross-entropy ile eşdeğer)
-- Early Stopping: val_loss izlenir; en az min_epochs (30), en fazla max_epochs (50)
-- Model Checkpoint: en düşük val_loss'taki ağırlıklar best.pt olarak saklanır
+- Optimizer: Adam (lr = 1e-4; isteğe bağlı train.weight_decay)
+- Kayıp: sınıf ağırlıklı Cross Entropy  (softmax + categorical cross-entropy ile eşdeğer; isteğe bağlı
+  train.label_smoothing)
+- Early Stopping: train.monitor izlenir (val_loss → en düşük, val_macro_f1 → en yüksek);
+  en az min_epochs (30), en fazla max_epochs (50)
+- Zamanlayıcı (isteğe bağlı train.scheduler): ReduceLROnPlateau, izlenen ölçütle aynı yönde
+- Model Checkpoint: izlenen ölçütün en iyi değerindeki ağırlıklar best.pt olarak saklanır
+
+Yeni anahtarlar yoksa v1 davranışı geçerlidir: val_loss/min, zamanlayıcı yok, label smoothing 0, weight decay 0.
 """
 from __future__ import annotations
 
@@ -22,9 +27,10 @@ import torchvision
 from sklearn.metrics import f1_score
 from torch import nn
 
-from src.models.factory import build_model
+from src.models.factory import build_model_from_cfg
 
 HISTORY_COLUMNS = ["epoch", "train_loss", "val_loss", "train_acc", "val_acc", "val_macro_f1", "lr", "epoch_time_s"]
+MONITOR_MODES = {"val_loss": "min", "val_macro_f1": "max"}      # izlenebilir ölçüt → iyi yön
 
 
 def set_seed(seed: int) -> None:
@@ -53,19 +59,59 @@ def compute_class_weights(labels: Sequence[int], num_classes: int = 4) -> torch.
 
 
 class EarlyStopping:
-    """val_loss `patience` epoch iyileşmezse durdurur; ancak `min_epochs`'tan önce asla."""
+    """İzlenen ölçüt `patience` epoch iyileşmezse durdurur; ancak `min_epochs`'tan önce asla.
 
-    def __init__(self, patience: int = 10, min_epochs: int = 30):
-        self.patience, self.min_epochs = patience, min_epochs
-        self.best_loss, self.best_epoch, self.counter, self.improved = float("inf"), 0, 0, False
+    mode="min": küçük değer iyidir (val_loss); mode="max": büyük değer iyidir (val_macro_f1).
+    İyileşme kesin olmalıdır; eşit değer iyileşme sayılmaz (en iyi epoch ilk ulaşılan olur).
+    """
 
-    def step(self, epoch: int, val_loss: float) -> bool:
-        self.improved = val_loss < self.best_loss
+    def __init__(self, patience: int = 10, min_epochs: int = 30, mode: str = "min"):
+        if mode not in ("min", "max"):
+            raise ValueError(f"mode 'min' ya da 'max' olmalı: {mode!r}")
+        self.patience, self.min_epochs, self.mode = patience, min_epochs, mode
+        self.best_value = float("inf") if mode == "min" else float("-inf")
+        self.best_epoch, self.counter, self.improved = 0, 0, False
+
+    def step(self, epoch: int, value: float) -> bool:
+        self.improved = value < self.best_value if self.mode == "min" else value > self.best_value
         if self.improved:
-            self.best_loss, self.best_epoch, self.counter = val_loss, epoch, 0
+            self.best_value, self.best_epoch, self.counter = value, epoch, 0
         else:
             self.counter += 1
         return epoch >= self.min_epochs and self.counter >= self.patience
+
+
+def monitor_spec(tr: dict) -> tuple[str, str]:
+    """(izlenen ölçüt, yön). train.monitor yoksa v1: ("val_loss", "min")."""
+    monitor = tr.get("monitor", "val_loss")
+    if monitor not in MONITOR_MODES:
+        raise ValueError(f"train.monitor {sorted(MONITOR_MODES)} içinden olmalı: {monitor!r}")
+    return monitor, MONITOR_MODES[monitor]
+
+
+def build_optimizer(model: nn.Module, tr: dict) -> torch.optim.Adam:
+    """Adam(lr); train.weight_decay yoksa 0 (v1)."""
+    return torch.optim.Adam(model.parameters(), lr=tr["lr"], weight_decay=tr.get("weight_decay", 0.0))
+
+
+def build_criterion(class_weights: torch.Tensor, tr: dict) -> nn.CrossEntropyLoss:
+    """Sınıf ağırlıklı cross-entropy; train.label_smoothing yoksa 0 (v1)."""
+    return nn.CrossEntropyLoss(weight=class_weights, label_smoothing=tr.get("label_smoothing", 0.0))
+
+
+def build_scheduler(optimizer, tr: dict, mode: str):
+    """train.scheduler yoksa None (v1). {type: plateau, ...} → izlenen ölçütle aynı yönde ReduceLROnPlateau.
+
+    threshold=0: "iyileşme" EarlyStopping'deki gibi kesin iyileşmedir; iki mekanizma aynı tanımı kullanır.
+    """
+    spec = tr.get("scheduler")
+    if spec is None:
+        return None
+    if spec.get("type") != "plateau":
+        raise ValueError(f"Desteklenen zamanlayıcı yalnızca 'plateau': {spec!r}")
+    return torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode=mode, factor=spec["factor"],
+                                                      patience=spec["patience"], min_lr=spec["min_lr"],
+                                                      threshold=0.0)
 
 
 def _sync(device: torch.device) -> None:
@@ -101,15 +147,16 @@ def train_one_run(model_name: str, seed: int, cfg: dict, loaders: dict, class_we
                   out_dir: Path) -> dict:
     """Bir modeli bir tohumla eğitir; best.pt, last.pt, history.csv, train_time.json, config.json yazar."""
     out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
     tr = cfg["train"]
+    monitor, mode = monitor_spec(tr)                 # geçersiz ayar, hiçbir şey yazılmadan hata verir
+    out_dir.mkdir(parents=True, exist_ok=True)
     set_seed(seed)
     device = get_device()
-    model = build_model(model_name, cfg["data"]["num_classes"], pretrained=tr["pretrained"],
-                        cbam_reduction=cfg["cbam"]["reduction"], cbam_kernel=cfg["cbam"]["kernel_size"]).to(device)
-    criterion = nn.CrossEntropyLoss(weight=class_weights.to(device))
-    optimizer = torch.optim.Adam(model.parameters(), lr=tr["lr"])
-    stopper = EarlyStopping(tr["patience"], tr["min_epochs"])
+    model = build_model_from_cfg(model_name, cfg, pretrained=tr["pretrained"]).to(device)
+    criterion = build_criterion(class_weights.to(device), tr)
+    optimizer = build_optimizer(model, tr)
+    scheduler = build_scheduler(optimizer, tr, mode)
+    stopper = EarlyStopping(tr["patience"], tr["min_epochs"], mode)
 
     with open(out_dir / "config.json", "w", encoding="utf-8") as f:
         json.dump({**cfg, "model": model_name, "seed": seed, "torch": torch.__version__,
@@ -124,8 +171,11 @@ def train_one_run(model_name: str, seed: int, cfg: dict, loaders: dict, class_we
         val = run_epoch(model, loaders["val"], criterion, device)
         _sync(device)
         history.append([epoch, trn["loss"], val["loss"], trn["acc"], val["acc"], val["macro_f1"],
-                        optimizer.param_groups[0]["lr"], time.perf_counter() - e0])
-        stop = stopper.step(epoch, val["loss"])
+                        optimizer.param_groups[0]["lr"], time.perf_counter() - e0])   # bu epoch'un lr'si
+        value = val["loss"] if monitor == "val_loss" else val["macro_f1"]
+        stop = stopper.step(epoch, value)
+        if scheduler is not None:
+            scheduler.step(value)                    # yeni lr bir sonraki epoch'tan itibaren geçerli
         if stopper.improved:
             torch.save(model.state_dict(), out_dir / "best.pt")
         pd.DataFrame(history, columns=HISTORY_COLUMNS).to_csv(out_dir / "history.csv", index=False)
@@ -138,7 +188,8 @@ def train_one_run(model_name: str, seed: int, cfg: dict, loaders: dict, class_we
     torch.save(model.state_dict(), out_dir / "last.pt")
 
     summary = {"total_s": total, "sec_per_epoch": total / len(history), "epochs_run": len(history),
-               "best_epoch": stopper.best_epoch, "device": device.type,
+               "best_epoch": stopper.best_epoch, "monitor": monitor, "best_value": stopper.best_value,
+               "device": device.type,
                "machine": f"{platform.machine()} | {platform.platform()}"}
     with open(out_dir / "train_time.json", "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)

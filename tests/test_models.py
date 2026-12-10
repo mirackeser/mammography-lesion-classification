@@ -3,7 +3,8 @@ import torch
 from torch import nn
 
 from src.models.cbam import CBAM
-from src.models.factory import MODEL_NAMES, add_cbam, build_model, classifier_layer, predict_proba
+from src.models.factory import (MODEL_NAMES, add_cbam, build_model, build_model_from_cfg, classifier_layer,
+                                 predict_proba)
 
 
 @pytest.mark.parametrize("name", MODEL_NAMES)
@@ -52,3 +53,39 @@ def test_predict_proba_sums_to_one():
 def test_unknown_model_raises():
     with pytest.raises(ValueError):
         build_model("resnet50")
+
+
+def _cfg(head_dropout=None) -> dict:
+    """En küçük model config'i; head_dropout None ise anahtar hiç yazılmaz (v1 config'i)."""
+    train = {} if head_dropout is None else {"head_dropout": head_dropout}
+    return {"data": {"num_classes": 4}, "cbam": {"reduction": 16, "kernel_size": 7}, "train": train}
+
+
+def test_head_dropout_none_keeps_v1_layout():
+    assert isinstance(build_model("densenet121", pretrained=False).classifier, nn.Linear)
+    assert isinstance(build_model("densenet121_cbam", pretrained=False).classifier, nn.Linear)
+    for name in MODEL_NAMES:
+        torch.manual_seed(0)
+        v1_state = build_model(name, pretrained=False).state_dict()          # v1 checkpoint düzeni
+        build_model_from_cfg(name, _cfg(), pretrained=False).load_state_dict(v1_state, strict=True)
+
+
+@pytest.mark.parametrize("name", MODEL_NAMES)
+def test_head_dropout_uniform(name):
+    m = build_model_from_cfg(name, _cfg(0.3), pretrained=False)
+    head = list(m.classifier)
+    linear = classifier_layer(m)
+    assert isinstance(head[-1], nn.Linear) and head[-1] is linear and linear.out_features == 4
+    assert isinstance(head[-2], nn.Dropout) and head[-2].p == 0.3          # sınıflandırıcıdan hemen önce
+    assert sum(isinstance(x, nn.Dropout) for x in head) == 1
+    m.eval()
+    with torch.no_grad():
+        assert m(torch.randn(1, 3, 64, 64)).shape == (1, 4)
+
+
+def test_build_model_from_cfg_reads_cbam_settings():
+    cfg = _cfg()
+    cfg["cbam"] = {"reduction": 8, "kernel_size": 3}
+    cbam = build_model_from_cfg("densenet121_cbam", cfg, pretrained=False).features.cbam1
+    assert cbam.channel_attention.mlp[0].out_channels == 256 // 8
+    assert cbam.spatial_attention.conv.kernel_size == (3, 3)

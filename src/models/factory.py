@@ -19,9 +19,11 @@ DISPLAY_NAMES = {"densenet121": "DenseNet121", "efficientnet_b0": "EfficientNetB
                  "densenet121_cbam": "DenseNet121 + CBAM"}
 
 
-def _densenet121(num_classes: int, pretrained: bool) -> models.DenseNet:
+def _densenet121(num_classes: int, pretrained: bool, head_dropout: float | None = None) -> models.DenseNet:
     m = models.densenet121(weights=models.DenseNet121_Weights.IMAGENET1K_V1 if pretrained else None)
-    m.classifier = nn.Linear(m.classifier.in_features, num_classes)      # 1000 sınıf → 4 sınıf
+    linear = nn.Linear(m.classifier.in_features, num_classes)            # 1000 sınıf → 4 sınıf
+    # head_dropout yoksa v1 düzeni (classifier = Linear) korunur; v1 checkpoint anahtarları buna bağlıdır.
+    m.classifier = linear if head_dropout is None else nn.Sequential(nn.Dropout(head_dropout), linear)
     return m
 
 
@@ -45,16 +47,30 @@ def _out_channels(block: nn.Module) -> int:
 
 
 def build_model(name: str, num_classes: int = 4, pretrained: bool = True,
-                cbam_reduction: int = 16, cbam_kernel: int = 7) -> nn.Module:
+                cbam_reduction: int = 16, cbam_kernel: int = 7, head_dropout: float | None = None) -> nn.Module:
+    """head_dropout=None mimarinin varsayılan başlığıdır (v1). Bir p verilirse üç modelde de sınıflandırıcıdan
+    hemen önce tek bir Dropout(p) bulunur (eşit koşullar)."""
     if name == "densenet121":
-        return _densenet121(num_classes, pretrained)
+        return _densenet121(num_classes, pretrained, head_dropout)
     if name == "densenet121_cbam":
-        return add_cbam(_densenet121(num_classes, pretrained), cbam_reduction, cbam_kernel)
+        return add_cbam(_densenet121(num_classes, pretrained, head_dropout), cbam_reduction, cbam_kernel)
     if name == "efficientnet_b0":
         m = models.efficientnet_b0(weights=models.EfficientNet_B0_Weights.IMAGENET1K_V1 if pretrained else None)
         m.classifier[1] = nn.Linear(m.classifier[1].in_features, num_classes)   # Dropout(0.2) korunur
+        if head_dropout is not None:
+            m.classifier[0] = nn.Dropout(head_dropout)                          # 0.2 → p (parametresiz)
         return m
     raise ValueError(f"Bilinmeyen model: {name!r}. Seçenekler: {MODEL_NAMES}")
+
+
+def build_model_from_cfg(name: str, cfg: dict, pretrained: bool) -> nn.Module:
+    """Modeli bir çalışmanın config'iyle kurar; betiklerin model kurmasının tek yolu budur.
+
+    `train.head_dropout` yoksa (v1 config'i) mimari varsayılanı kullanılır, böylece v1 checkpoint'leri yüklenir.
+    """
+    return build_model(name, cfg["data"]["num_classes"], pretrained=pretrained,
+                       cbam_reduction=cfg["cbam"]["reduction"], cbam_kernel=cfg["cbam"]["kernel_size"],
+                       head_dropout=cfg["train"].get("head_dropout"))
 
 
 def classifier_layer(model: nn.Module) -> nn.Linear:
