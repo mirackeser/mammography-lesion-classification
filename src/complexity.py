@@ -2,6 +2,7 @@
 import time
 from pathlib import Path
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -17,16 +18,21 @@ def checkpoint_size_mb(path: Path) -> float:
 
 
 def inference_ms_per_image(model: nn.Module, device: torch.device, n_warmup: int = 10, n_runs: int = 50) -> float:
-    """Batch 1, 3x224x224 girdi ile görüntü başına ortalama çıkarım süresi (ms); zamanlayıcı senkronize."""
+    """Batch 1, 3x224x224 girdi ile görüntü başına medyan çıkarım gecikmesi (ms).
+
+    Her ileri geçiş ayrı ölçülür (öncesinde ve sonrasında senkronizasyon); medyan, geçici
+    takılmalara (başka iş, ısıl kısıtlama) karşı ortalamadan daha dayanıklıdır.
+    """
     model = model.to(device).eval()
     x = torch.randn(1, 3, 224, 224, device=device)
+    times = []
     with torch.no_grad():
         for _ in range(n_warmup):
             model(x)
-        _sync(device)
-        t0 = time.perf_counter()
         for _ in range(n_runs):
+            _sync(device)
+            t0 = time.perf_counter()
             model(x)
-        _sync(device)
-        elapsed = time.perf_counter() - t0
-    return elapsed / n_runs * 1000.0
+            _sync(device)
+            times.append(time.perf_counter() - t0)
+    return float(np.median(times) * 1000.0)

@@ -1,3 +1,5 @@
+import time
+
 import torch
 from torch import nn
 
@@ -16,3 +18,21 @@ def test_checkpoint_size_mb(tmp_path):
 
 def test_inference_time_positive():
     assert inference_ms_per_image(build_model("efficientnet_b0", pretrained=False).eval(), torch.device("cpu"), 1, 2) > 0
+
+
+class _StallOnce(nn.Module):
+    """Her çağrıda 1 ms uyur; yalnızca bir çağrıda 0,2 s uyur (geçici takılma benzetimi)."""
+
+    def __init__(self, stall_call: int):
+        super().__init__()
+        self.calls, self.stall_call = 0, stall_call
+
+    def forward(self, x):
+        self.calls += 1
+        time.sleep(0.2 if self.calls == self.stall_call else 0.001)
+        return x
+
+
+def test_inference_time_is_robust_to_one_stall():
+    ms = inference_ms_per_image(_StallOnce(stall_call=4), torch.device("cpu"), 0, 11)
+    assert ms < 5
