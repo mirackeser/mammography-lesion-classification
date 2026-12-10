@@ -82,7 +82,9 @@ def _image_grid(rows: list[dict], headers: list[str], title: str, title_lines: i
         axes[0, j].annotate(header, xy=(0.5, 1.0), xycoords="axes fraction", xytext=(0, 7 + 11 * title_lines),
                             textcoords="offset points", ha="center", va="bottom",
                             fontsize=11, fontweight="bold", color=TEXT_PRIMARY)
-    fig.suptitle(title, fontsize=12)
+    # Başlık sütun başlıklarının üstüne oturur (az satırlı şekillerde üst üste binmesin)
+    head_pt = 7 + 11 * title_lines + 16
+    fig.suptitle(title, fontsize=12, y=1.0 + head_pt / (fig.get_figheight() * 72), va="bottom")
     return fig, axes
 
 

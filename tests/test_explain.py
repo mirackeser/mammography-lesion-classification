@@ -6,7 +6,7 @@ import torch
 import torch.nn.functional as F
 
 from src.explain import (GradCAM, align_predictions, best_model_by_macro_f1, cbam_spatial_maps, embed_2d,
-                         extract_features, first_wrong, select_cases)
+                         extract_features, sample_wrong_by_class, select_cases)
 from src.models.factory import MODEL_NAMES, build_model
 from src.viz_explain import (overlay_heatmap, plot_cbam_maps, plot_embedding, plot_error_gallery,
                              plot_gradcam_grid)
@@ -190,14 +190,42 @@ def test_align_predictions_rejects_mismatch():
         align_predictions(frames)
 
 
-def test_best_model_and_first_wrong():
+def test_best_model_by_macro_f1():
     al = align_predictions(_pred_frames())
     best, score = best_model_by_macro_f1(al, list(MODEL_NAMES))
     # labels 0..3, zero_division=0: örneği olmayan sınıf 2 ve 3 F1 = 0 sayılır → (1 + 1 + 0 + 0) / 4
     assert best == "densenet121" and score == pytest.approx(0.5)
-    assert first_wrong(al, "densenet121_cbam", 16)["case_id"].tolist() == ["aa", "c", "d", "f"]
-    assert first_wrong(al, "densenet121_cbam", 2)["case_id"].tolist() == ["aa", "c"]
-    assert first_wrong(al, "densenet121", 16).empty
+
+
+def _wrong_table():
+    """case_id sırası bütün sınıf-3 örneklerini başa koyar (eski ilk-16 seçimini yanıltan düzen)."""
+    rows = []
+    for i in range(10):                                  # sınıf 3: hepsi yanlış
+        rows.append((f"a{i:02d}", 3, 0))
+    for c in (0, 1, 2):
+        for i in range(6):                               # her sınıf: 3 doğru, 3 yanlış
+            rows.append((f"b{c}{i:02d}", c, c if i < 3 else (c + 1) % 4))
+    rows.append(("c_only_ok", 2, 2))
+    return pd.DataFrame(rows, columns=["case_id", "y_true", "m"]).sort_values("case_id").reset_index(drop=True)
+
+
+def test_sample_wrong_by_class_is_representative_and_deterministic():
+    al = _wrong_table()
+    sel = sample_wrong_by_class(al, "m", per_class=2, num_classes=4, seed=0)
+    assert (sel["m"] != sel["y_true"]).all()
+    assert sel["y_true"].tolist() == sorted(sel["y_true"].tolist())            # gerçek sınıfa göre sıralı
+    assert sel["y_true"].value_counts().sort_index().to_dict() == {0: 2, 1: 2, 2: 2, 3: 2}
+    again = sample_wrong_by_class(al, "m", per_class=2, num_classes=4, seed=0)
+    pd.testing.assert_frame_equal(sel, again)
+    other = sample_wrong_by_class(al, "m", per_class=2, num_classes=4, seed=1)
+    assert sel["case_id"].tolist() != other["case_id"].tolist()                # tohum gerçekten etkili
+
+
+def test_sample_wrong_by_class_fewer_errors_than_quota_and_no_errors():
+    al = pd.DataFrame({"case_id": ["a", "b", "c"], "y_true": [0, 1, 1], "m": [1, 1, 0]})
+    sel = sample_wrong_by_class(al, "m", per_class=4)
+    assert sel["case_id"].tolist() == ["a", "c"]                                # sınıf 0: 1, sınıf 1: 1 (b doğru)
+    assert sample_wrong_by_class(al.assign(m=al["y_true"]), "m").empty
 
 
 # --- Şekiller ---

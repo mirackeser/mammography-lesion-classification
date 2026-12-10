@@ -25,7 +25,7 @@ from src.config import load_config  # noqa: E402
 from src.data.labels import CLASS_NAMES  # noqa: E402
 from src.evaluate import compute_metrics  # noqa: E402
 from src.models.factory import DISPLAY_NAMES, MODEL_NAMES, build_model  # noqa: E402
-from src.stats import bootstrap_ci, mcnemar_test, roc_auc_ovr, soft_vote  # noqa: E402
+from src.stats import bootstrap_ci, mcnemar_test, paired_bootstrap_diff, roc_auc_ovr, soft_vote  # noqa: E402
 from src.train import get_device  # noqa: E402
 from src.viz_extras import plot_roc  # noqa: E402
 
@@ -33,6 +33,7 @@ PROB_COLS = ["p0", "p1", "p2", "p3"]
 PAIRS = [("densenet121", "densenet121_cbam"), ("densenet121", "efficientnet_b0"),
          ("efficientnet_b0", "densenet121_cbam")]
 ENSEMBLE_NAME = "Topluluk (soft voting)"
+N_BOOT = 2000
 
 
 def macro_f1(y_true, y_pred) -> float:
@@ -73,14 +74,31 @@ def main() -> None:
     mcn = pd.DataFrame(rows, columns=["Model A", "Model B", "b", "c", "statistic", "p_value", "method"])
     mcn.to_csv(tables / "mcnemar.csv", index=False)
 
-    # 2) Bootstrap güven aralıkları
+    # 2) Bootstrap güven aralıkları: hasta düzeyinde yeniden örnekleme (aynı hastanın görüntüleri birlikte)
+    splits = pd.read_csv(paths["splits"])
+    patient_of = splits.drop_duplicates("case_id").set_index("case_id")["patient_id"]
+    groups = patient_of.loc[preds[MODEL_NAMES[0]]["case_id"]].to_numpy()
+    resample_label = f"hasta (n={len(np.unique(groups))})"
+    metrics = (("Accuracy", accuracy_score), ("Macro F1-Score", macro_f1))
     rows = []
     for m in MODEL_NAMES:
-        for label, metric in (("Accuracy", accuracy_score), ("Macro F1-Score", macro_f1)):
-            point, lo, hi = bootstrap_ci(y_true, y_pred[m], metric, n_boot=1000, seed=0)
-            rows.append([DISPLAY_NAMES[m], label, point, lo, hi])
-    boot = pd.DataFrame(rows, columns=["Model", "Metrik", "Değer", "Alt (%2.5)", "Üst (%97.5)"])
+        for label, metric in metrics:
+            point, lo, hi = bootstrap_ci(y_true, y_pred[m], metric, n_boot=N_BOOT, seed=0, groups=groups)
+            rows.append([DISPLAY_NAMES[m], label, point, lo, hi, resample_label])
+    boot = pd.DataFrame(rows, columns=["Model", "Metrik", "Değer", "Alt (%2.5)", "Üst (%97.5)",
+                                       "Yeniden örnekleme"])
     boot.to_csv(tables / "bootstrap_ci.csv", index=False)
+
+    # 2b) Eşleşmiş fark güven aralıkları (aynı hasta örneklemi iki modele birlikte uygulanır)
+    rows = []
+    for ma, mb in PAIRS:
+        for label, metric in metrics:
+            d, lo, hi = paired_bootstrap_diff(y_true, y_pred[ma], y_pred[mb], metric, n_boot=N_BOOT, seed=0,
+                                              groups=groups)
+            rows.append([DISPLAY_NAMES[ma], DISPLAY_NAMES[mb], label, d, lo, hi, "evet" if lo <= 0 <= hi else "hayır"])
+    diff = pd.DataFrame(rows, columns=["Model A", "Model B", "Metrik", "Fark (A−B)", "Alt (%2.5)", "Üst (%97.5)",
+                                       "0 aralıkta mı"])
+    diff.to_csv(tables / "bootstrap_diff_ci.csv", index=False)
 
     # 3) Karmaşıklık
     device = get_device()
@@ -126,6 +144,8 @@ def main() -> None:
         print(f"  McNemar {r['Model A']} - {r['Model B']}: b={r['b']}, c={r['c']}, p={r['p_value']:.4f} ({r['method']})")
     print(f"  Topluluk Accuracy {ens.loc[ENSEMBLE_NAME, 'Accuracy']:.4f}; "
           f"en iyi tek model {ens.iloc[:3]['Accuracy'].max():.4f}")
+    print(f"  Bootstrap: {resample_label} düzeyinde, n_boot={N_BOOT}; "
+          f"fark aralığı 0'ı içermeyen çift/metrik sayısı {int((diff['0 aralıkta mı'] == 'hayır').sum())}/{len(diff)}")
     print(f"  Çıktılar: {tables} ve {figures}")
 
 

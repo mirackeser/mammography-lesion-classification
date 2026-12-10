@@ -192,7 +192,19 @@ def best_model_by_macro_f1(aligned: pd.DataFrame, models: list[str], num_classes
     return best, scores[best]
 
 
-def first_wrong(aligned: pd.DataFrame, model: str, n: int = 16) -> pd.DataFrame:
-    """Modelin yanlış bildiği ilk n test görüntüsü (case_id sırasıyla)."""
+def sample_wrong_by_class(aligned: pd.DataFrame, model: str, per_class: int = 4, num_classes: int = 4,
+                          seed: int = 0) -> pd.DataFrame:
+    """Hata galerisi seçimi: her gerçek sınıftan, modelin yanlış bildiği en çok `per_class` görüntü.
+
+    Her sınıfın yanlışları case_id sırasına dizildikten sonra tohumlu rastgele örneklenir (case_id sırası
+    seçimi etkilemez, sonuç tohumla yeniden üretilir). Dönüş: gerçek sınıfa (sonra case_id'ye) göre sıralı satırlar.
+    """
     al = aligned.sort_values("case_id", kind="stable")
-    return al[al[model] != al["y_true"]].head(n).reset_index(drop=True)
+    wrong = al[al[model] != al["y_true"]]
+    rng = np.random.default_rng(seed)
+    parts = []
+    for c in range(num_classes):
+        grp = wrong[wrong["y_true"] == c]
+        take = min(per_class, len(grp))
+        parts.append(grp.iloc[np.sort(rng.choice(len(grp), size=take, replace=False))])
+    return pd.concat(parts).reset_index(drop=True)
