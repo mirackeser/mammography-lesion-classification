@@ -130,26 +130,25 @@ def plot_cbam_maps(rows: list[dict], out_path):
 
     Her satır bir dict: image, case_id, true, note (isteğe bağlı) — plot_gradcam_grid ile aynı — ve
       maps: 4 harita (cbam1..cbam4, H×W'ya büyütülmüş ham sigmoid değerleri).
-    Ham dikkat değerleri dar bir aralıkta kalabildiği için her harita gösterimde kendi min–maks aralığına
-    gerilir; panel başlığı ham aralığı verir (ör. "0.421–0.613").
+    Ham sigmoid değerleri sabit 0–1 ölçeğiyle çizilir (germe yok): neredeyse düz bir harita (ör. 0.497–0.501)
+    düz görünür, güçlü odak gibi okunmaz. Panel başlığı haritanın ham aralığını verir (ör. "0.421–0.613").
     """
     if not rows:
         return _message_figure("CBAM haritaları için seçim kurallarına uyan test görüntüsü bulunamadı.", out_path)
     n_maps = len(rows[0]["maps"])
     fig, axes = _image_grid(rows, ["Orijinal"] + [f"CBAM {i}" for i in range(1, n_maps + 1)],
                             "DenseNet121 + CBAM uzamsal dikkat haritaları (her dense bloktan sonra; "
-                            "56, 28, 14, 7 piksel → 224)\n(panel başlığı = ham sigmoid aralığı; "
-                            "renkler her haritanın kendi aralığına göre)")
+                            "56, 28, 14, 7 piksel → 224)\n(sabit 0–1 ölçeği: 0 = bastırılır, 1 = tam geçer; "
+                            "panel başlığı = haritanın ham aralığı)")
     for r, row in enumerate(rows):
         for j, mp in enumerate(row["maps"], start=1):
             mp = np.asarray(mp, dtype=np.float64)
-            lo, hi = float(mp.min()), float(mp.max())
-            shown = (mp - lo) / (hi - lo) if hi > lo else np.zeros_like(mp)
             ax = axes[r, j]
-            ax.imshow(overlay_heatmap(row["image"], shown))
+            ax.imshow(overlay_heatmap(row["image"], mp))      # ham değer, sabit 0–1 ölçeği
+            lo, hi = float(mp.min()), float(mp.max())
             _image_axis(ax)
             ax.set_title(f"{lo:.3f}–{hi:.3f}", fontsize=8, color=TEXT_PRIMARY)
-    _colorbar(fig, axes, "Göreli dikkat (harita içinde min → maks)")
+    _colorbar(fig, axes, "Uzamsal dikkat (sigmoid)")
     return save_figure(fig, out_path)
 
 

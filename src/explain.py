@@ -4,7 +4,9 @@ ve şekiller için görüntü seçimi.
 Grad-CAM (Selvaraju vd., ICCV 2017): hedef katmanın aktivasyonları A_k ve hedef sınıfın ham skoru y_c için
     α_k = ortalama_{i,j} ∂y_c / ∂A_k(i,j)        (kanal ağırlığı)
     harita = ReLU( Σ_k α_k · A_k )               (yalnızca sınıfı destekleyen bölgeler)
-Hedef katman üç model için de `model.features` (son evrişim bloğunun çıktısı, 224 girdide 7×7).
+Hedef katman üç model için de `model.features` (son evrişim bloğu, 224 girdide 7×7). A, modelin bu katmandan
+sonra gerçekten havuzladığı haritadır: DenseNet'te features çıktısının ReLU'su, EfficientNet'te SiLU sonrası
+features çıktısı. GAP + doğrusal başlıkta Grad-CAM böylece CAM ile aynı haritayı verir.
 """
 from __future__ import annotations
 
@@ -24,14 +26,16 @@ from src.models.factory import classifier_layer
 class GradCAM:
     """Bir modelin bir katmanı için Grad-CAM haritası üretir.
 
-    Yerinde (in-place) ReLU sorunu: torchvision DenseNet'in forward'ı
-    `out = F.relu(self.features(x), inplace=True)` şeklindedir; yani `model.features` çıktısı kanca onu
-    gördükten hemen sonra yerinde değiştirilir. Kancada saklanan tensör sessizce ReLU sonrası değere dönüşür
-    ve `register_full_backward_hook` bu durumda bilinen biçimde bozulur. Bu yüzden:
-      1) İleri kanca, Grad-CAM hesaplanırken çıktıyı saklar ve modele onun bir kopyasını (clone) döndürür.
-         Yerinde ReLU kopyaya uygulanır; saklanan tensör ReLU öncesi değerini korur.
-      2) Gradyan geri kanca ile değil, `torch.autograd.grad(y_c, A)` ile doğrudan saklanan tensöre göre alınır.
-         Parametrelerin `.grad` alanına bir şey yazılmaz.
+    A = modelin hedef katmandan sonra gerçekten havuzladığı harita. torchvision DenseNet'in forward'ı
+    `out = F.relu(self.features(x), inplace=True)` olduğu için DenseNet'te A = ReLU(features çıktısı).
+    Bu yerinde (in-place) ReLU yüzünden `register_full_backward_hook` hata verir; ileri kancada saklanan
+    tensöre takılan tensör kancası ise ReLU ÖNCESİ değere göre gradyan verir. Bu yüzden:
+      1) İleri kanca (yalnızca Grad-CAM hesaplanırken) çıktının bir kopyasını (clone) modele döndürür ve aynı
+         tensörü saklar. Modelin sonraki yerinde işlemleri (DenseNet ReLU'su) bu tensöre uygulanır; A forward
+         bittikten sonra okunur, yani tam olarak havuzlanan haritadır. EfficientNet'te yerinde işlem yoktur,
+         A features çıktısıdır. clone'un geri yayılımı tensör saklamadığından yerinde değişiklik güvenlidir.
+      2) Gradyan geri kanca ile değil, `torch.autograd.grad(y_c, A)` ile bu tensörün son haline göre alınır:
+         ∂y_c/∂A = havuzlanan haritaya göre gradyan. Parametrelerin `.grad` alanına bir şey yazılmaz.
     `torch.no_grad()` içinde çağrılabilir (içeride `enable_grad` kullanılır). Model eval modunda olmalıdır.
     """
 
@@ -44,8 +48,9 @@ class GradCAM:
     def _hook(self, module, inputs, output):
         if not self._capturing:
             return None                         # Grad-CAM dışında model hiç değişmeden çalışır
-        self._activation = output
-        return output.clone()                   # sonraki yerinde işlemler kopyayı değiştirir, saklananı değil
+        # Model bu kopyayla devam eder; DenseNet'in yerinde ReLU'su da bu tensöre uygulanır.
+        self._activation = output.clone()
+        return self._activation
 
     def __call__(self, x: torch.Tensor, class_idx: int | None = None) -> np.ndarray:
         """x: 1×3×H×W. class_idx None ise modelin tahmin ettiği sınıf. Dönüş: H×W, [0, 1] aralığında float32."""
@@ -59,7 +64,7 @@ class GradCAM:
         try:
             with torch.enable_grad():
                 logits = self.model(x)
-                activation = self._activation
+                activation = self._activation   # forward bitti: sonraki yerinde işlemler uygulanmış hali
                 if activation is None:
                     raise RuntimeError("Hedef katman ileri geçişte çalışmadı; target_layer modelin bir parçası mı?")
                 c = int(logits.argmax(dim=1).item()) if class_idx is None else int(class_idx)

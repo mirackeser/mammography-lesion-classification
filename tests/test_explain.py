@@ -39,13 +39,6 @@ def test_embed_2d(method):
 
 # --- Grad-CAM: kancasız referansla karşılaştırma ---
 
-def _head_from_features(name, model, f):
-    """model.features çıktısından logit'lere giden yol; kanca yok, yerinde (in-place) işlem yok."""
-    if name == "efficientnet_b0":
-        return model.classifier(torch.flatten(model.avgpool(f), 1))
-    return model.classifier(torch.flatten(F.adaptive_avg_pool2d(F.relu(f), 1), 1))
-
-
 def _cam_from(act, grad, size):
     """Grad-CAM tanımı: α_k = ortalama(∂y_c/∂A_k), harita = ReLU(Σ α_k A_k), bilinear büyütme, en büyüğe bölme."""
     w = grad.mean(dim=(2, 3), keepdim=True)
@@ -65,21 +58,26 @@ def test_gradcam_matches_hook_free_reference(name, class_idx):
     h = cam(x, class_idx)
     cam.remove()
 
+    # Kancasız referans: A = modelin gerçekten havuzladığı harita (kanca yok, yerinde işlem yok).
     f = m.features(x)
     f.retain_grad()
-    logits = _head_from_features(name, m, f)
+    if name == "efficientnet_b0":
+        r = f                                                   # SiLU sonrası harita doğrudan havuzlanır
+        logits = m.classifier(torch.flatten(m.avgpool(r), 1))
+    else:
+        r = F.relu(f)                                           # DenseNet: features çıktısının ReLU'su havuzlanır
+        r.retain_grad()
+        logits = m.classifier(torch.flatten(F.adaptive_avg_pool2d(r, 1), 1))
     with torch.no_grad():
         assert torch.allclose(logits, m(x), atol=1e-5)          # referans yol modelin kendi forward'ı ile aynı
     c = int(logits.argmax(1)) if class_idx is None else class_idx
     logits[0, c].backward()
-    ref = _cam_from(f, f.grad, x.shape[-2:])
+    ref = _cam_from(r, r.grad, x.shape[-2:])
     np.testing.assert_allclose(h, ref, rtol=1e-4, atol=1e-5)
 
     if name != "efficientnet_b0":
-        # Testin ayırt edici olduğunu göster: aktivasyonu yerinde ReLU'dan SONRA okumak farklı bir harita verir.
-        r = F.relu(f.detach()).requires_grad_(True)
-        m.classifier(torch.flatten(F.adaptive_avg_pool2d(r, 1), 1))[0, c].backward()
-        assert not np.allclose(_cam_from(r, r.grad, x.shape[-2:]), ref, atol=1e-3)
+        # Testin ayırt edici olduğunu göster: ReLU ÖNCESİ haritayı (norm5 çıktısı) hedef almak farklı sonuç verir.
+        assert not np.allclose(_cam_from(f, f.grad, x.shape[-2:]), h, atol=1e-3)
 
 
 def test_gradcam_under_no_grad_and_clean_remove():
@@ -238,6 +236,32 @@ def test_plot_cbam_maps(tmp_path):
              "maps": [0.4 + 0.2 * _heat(i + k) for k in range(4)]} for i in range(2)]
     _ok(plot_cbam_maps(rows, tmp_path / "c.png"))
     _ok(plot_cbam_maps([], tmp_path / "c0.png"))
+
+
+def test_plot_cbam_maps_fixed_scale_not_stretched(tmp_path, monkeypatch):
+    """Sabit (0.5) ve neredeyse düz (0.497–0.501) haritalar gerilmeden, ham sigmoid değeriyle çizilmeli."""
+    import matplotlib.pyplot as plt
+    import src.viz_explain as ve
+
+    captured = {}
+
+    def keep(fig, out_path):
+        captured["fig"] = fig
+        return out_path
+
+    monkeypatch.setattr(ve, "save_figure", keep)
+    img = _img()
+    flat, near_flat = np.full((32, 32), 0.5), 0.497 + 0.004 * _heat()
+    maps = [flat, near_flat, flat, near_flat]
+    ve.plot_cbam_maps([{"image": img, "case_id": "c0", "true": 0, "maps": maps}], tmp_path / "c.png")
+    fig = captured["fig"]
+    panels = fig.axes[1:5]                                     # 0: orijinal, 1–4: CBAM 1–4, sonra renk çubuğu
+    for ax, mp in zip(panels, maps):
+        np.testing.assert_allclose(np.asarray(ax.images[0].get_array()), overlay_heatmap(img, mp), atol=1e-6)
+    assert [ax.get_title() for ax in panels] == ["0.500–0.500", "0.497–0.501", "0.500–0.500", "0.497–0.501"]
+    cbar = fig.axes[-1]
+    assert cbar.get_xlabel() == "Uzamsal dikkat (sigmoid)" and cbar.get_xlim() == (0.0, 1.0)
+    plt.close(fig)
 
 
 def test_plot_embedding(tmp_path):
