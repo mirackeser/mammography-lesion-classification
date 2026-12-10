@@ -1,0 +1,6 @@
+label,train,val,test,Toplam
+Benign Calcification,838,180,180,1198
+Benign Mass,638,137,137,912
+Malignant Calcification,470,101,102,673
+Malignant Mass,548,118,118,784
+Toplam,2494,536,537,3567

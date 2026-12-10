@@ -1,0 +1,6 @@
+Sınıf No,Sınıf Adı,Görüntü Sayısı,Resmi Train,Resmi Test,BENIGN_WITHOUT_CALLBACK
+0,Benign Mass,912,681,231,141
+1,Malignant Mass,784,637,147,0
+2,Benign Calcification,1198,1001,197,540
+3,Malignant Calcification,673,544,129,0
+,Toplam,3567,2863,704,681

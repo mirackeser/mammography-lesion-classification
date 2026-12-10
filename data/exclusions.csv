@@ -1,0 +1,2 @@
+source_csv,row_index,patient_id,reason
+calc_case_description_train_set.csv,1216,P_01563,no_candidates
