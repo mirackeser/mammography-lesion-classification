@@ -62,3 +62,42 @@ def test_plot_per_class_f1(tmp_path):
     plot_per_class_f1({"DenseNet121": [.5, .6, .7, .8], "EfficientNetB0": [.4, .5, .6, .7],
                        "DenseNet121 + CBAM": [.6, .6, .6, .6]}, p)
     _ok(p)
+
+
+# --- F1: başlıklar tohumu ve modeli söyler ---
+
+@pytest.fixture
+def figs(monkeypatch):
+    """viz.save_figure'ı yakalar: çizim fonksiyonunun kurduğu şekli test edebilmek için."""
+    import src.viz as v
+    box = {}
+    monkeypatch.setattr(v, "save_figure", lambda fig, out_path: box.setdefault("fig", fig) and out_path)
+    return box
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_confusion_matrix_title_argument(tmp_path, figs, normalize):
+    plot_confusion_matrix(compute_metrics(YT, YP)["confusion_matrix"], CLASS_NAMES, tmp_path / "c.png",
+                          normalize, title="DenseNet121 — Karışıklık matrisi (tohum 42)")
+    assert figs["fig"].axes[0].get_title() == "DenseNet121 — Karışıklık matrisi (tohum 42)"
+
+
+def test_confusion_matrix_default_title_unchanged(tmp_path, figs):
+    plot_confusion_matrix(compute_metrics(YT, YP)["confusion_matrix"], CLASS_NAMES, tmp_path / "c.png", False)
+    assert figs["fig"].axes[0].get_title() == "Karışıklık matrisi (sayı)"
+
+
+def test_metric_bars_and_per_class_f1_title_argument(tmp_path, figs):
+    mets = {n: compute_metrics(YT, YP) for n in NAMES}
+    plot_metric_bars(build_pdf_comparison_table(mets, {n: 5.0 for n in NAMES}), tmp_path / "b.png",
+                     title="Test kümesi makro metrikleri (tohum 42)")
+    assert figs["fig"].axes[0].get_title() == "Test kümesi makro metrikleri (tohum 42)"
+    figs.clear()
+    plot_per_class_f1({"DenseNet121": [.5, .6, .7, .8]}, tmp_path / "f.png", title="Sınıf bazlı F1-Score (tohum 42)")
+    assert figs["fig"].axes[0].get_title() == "Sınıf bazlı F1-Score (tohum 42)"
+
+
+def test_history_overlay_title_argument(tmp_path, figs):
+    plot_history_overlay({"DenseNet121": _history()}, tmp_path / "o.png",
+                         title="Modellerin doğrulama eğrileri (tohum 42)")
+    assert figs["fig"]._suptitle.get_text() == "Modellerin doğrulama eğrileri (tohum 42)"

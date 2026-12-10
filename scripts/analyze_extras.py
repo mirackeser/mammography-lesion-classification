@@ -106,7 +106,7 @@ def main() -> None:
     for m in MODEL_NAMES:
         r = roc_auc_ovr(y_true, probs[m])
         rows[DISPLAY_NAMES[m]] = r["per_class"] + [r["macro"]]
-        plot_roc(y_true, probs[m], f"ROC eğrileri (bire karşı hepsi): {DISPLAY_NAMES[m]}", figures / f"roc_{m}.png")
+        plot_roc(y_true, probs[m], f"ROC eğrileri (bire karşı hepsi): {DISPLAY_NAMES[m]} (tohum {seed})", figures / f"roc_{m}.png")
     auc = pd.DataFrame.from_dict(rows, orient="index", columns=list(CLASS_NAMES) + ["Macro"])
     auc.to_csv(tables / "roc_auc.csv")
 

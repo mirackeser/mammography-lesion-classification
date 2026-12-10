@@ -274,3 +274,31 @@ def test_plot_error_gallery(tmp_path):
     items = [{"image": _img(i), "case_id": f"c{i}", "true": i % 4, "pred": (i + 1) % 4} for i in range(6)]
     _ok(plot_error_gallery(items, tmp_path / "eg.png", title="Deneme"))
     _ok(plot_error_gallery([], tmp_path / "eg0.png"))
+
+
+# --- F1/F5: başlık parametreleri ---
+
+def _capture(monkeypatch):
+    import src.viz_explain as ve
+    box = {}
+    monkeypatch.setattr(ve, "save_figure", lambda fig, out_path: box.setdefault("fig", fig) and out_path)
+    return box
+
+
+def test_gradcam_and_cbam_title_argument(tmp_path, monkeypatch):
+    box = _capture(monkeypatch)
+    g_rows = [{"image": _img(0), "case_id": "c0", "true": 0, "maps": {m: _heat(k) for k, m in enumerate(MODEL_NAMES)},
+               "preds": {m: 0 for m in MODEL_NAMES}}]
+    plot_gradcam_grid(g_rows, tmp_path / "g.png", title="Grad-CAM — Benign Mass (tohum 42)")
+    assert box["fig"]._suptitle.get_text() == "Grad-CAM — Benign Mass (tohum 42)"
+    box.clear()
+    c_rows = [{"image": _img(0), "case_id": "c0", "true": 0, "maps": [0.4 + 0.2 * _heat(k) for k in range(4)]}]
+    plot_cbam_maps(c_rows, tmp_path / "c.png", title="CBAM — Benign Mass (tohum 42)")
+    assert box["fig"]._suptitle.get_text() == "CBAM — Benign Mass (tohum 42)"
+
+
+def test_default_titles_name_the_seed_slot(tmp_path, monkeypatch):
+    from src.viz_explain import cbam_title, gradcam_title
+    assert gradcam_title(" (tohum 42)").startswith("Grad-CAM (tohum 42): ")
+    assert cbam_title(" — Benign Mass (tohum 42)").startswith("DenseNet121 + CBAM uzamsal dikkat haritaları — Benign Mass (tohum 42)")
+    assert gradcam_title().startswith("Grad-CAM: ")

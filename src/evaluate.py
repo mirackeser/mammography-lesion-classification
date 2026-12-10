@@ -12,6 +12,7 @@ from src.models.factory import DISPLAY_NAMES, MODEL_NAMES, predict_proba
 PDF_METRIC_ROWS = {"Accuracy": "accuracy", "Macro Precision": "macro_precision",
                    "Macro Recall": "macro_recall", "Macro F1-Score": "macro_f1"}
 TIME_ROW = "Eğitim süresi"
+CORNER_LABEL = "Performans Ölçütü"
 
 
 @torch.no_grad()
@@ -66,7 +67,9 @@ def build_pdf_comparison_table(metrics: dict, train_minutes: dict) -> pd.DataFra
         col = [round(metrics[n][key], 4) for key in PDF_METRIC_ROWS.values()]
         col.append(round(train_minutes[n], 1))
         data[DISPLAY_NAMES[n]] = col
-    return pd.DataFrame(data, index=[*PDF_METRIC_ROWS, TIME_ROW])
+    table = pd.DataFrame(data, index=[*PDF_METRIC_ROWS, TIME_ROW])
+    table.index.name = CORNER_LABEL          # CSV başlığı: "Performans Ölçütü,DenseNet121,..."
+    return table
 
 
 def build_seed_summary_table(metrics_by_run: dict) -> pd.DataFrame:
@@ -83,6 +86,23 @@ def build_seed_summary_table(metrics_by_run: dict) -> pd.DataFrame:
             row[f"{label} std"] = float(v.std(ddof=1)) if len(v) > 1 else float("nan")
         rows[DISPLAY_NAMES[n]] = row
     return pd.DataFrame.from_dict(rows, orient="index")
+
+
+def build_seed_runs_table(metrics_by_run: dict, models: list[str], seeds: list[int]) -> pd.DataFrame:
+    """Her (model, tohum) için bir satır; model başına ardından "Ortalama" ve "Std (ddof=1)" satırları (4 ondalık)."""
+    rows = []
+    for n in models:
+        vals = []
+        for s in seeds:
+            m = metrics_by_run[(n, s)]
+            v = [float(m[key]) for key in PDF_METRIC_ROWS.values()]
+            vals.append(v)
+            rows.append([DISPLAY_NAMES[n], s, *v])
+        arr = np.array(vals, dtype=float)
+        std = arr.std(axis=0, ddof=1) if len(arr) > 1 else np.full(arr.shape[1], np.nan)
+        rows.append([DISPLAY_NAMES[n], "Ortalama", *arr.mean(axis=0)])
+        rows.append([DISPLAY_NAMES[n], "Std (ddof=1)", *std])
+    return pd.DataFrame(rows, columns=["Model", "Tohum", *PDF_METRIC_ROWS]).round(4)
 
 
 def check_runs_complete(runs_dir: Path, models: list, seeds: list) -> list:

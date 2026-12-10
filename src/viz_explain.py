@@ -93,7 +93,20 @@ def _colorbar(fig, axes, label: str) -> None:
     cb.set_label(label, color=TEXT_SECONDARY)
 
 
-def plot_gradcam_grid(rows: list[dict], out_path):
+def gradcam_title(scope: str = "") -> str:
+    """Grad-CAM şekil başlığı; scope ör. " — Benign Mass (tohum 42)" başlığa eklenir."""
+    return (f"Grad-CAM{scope}: modelin tahmin ettiği sınıf için önem haritası\n"
+            "(panel başlığı = tahmin; kırmızı ✗ = yanlış tahmin)")
+
+
+def cbam_title(scope: str = "") -> str:
+    """CBAM şekil başlığı; scope ör. " — Benign Mass (tohum 42)" başlığa eklenir."""
+    return (f"DenseNet121 + CBAM uzamsal dikkat haritaları{scope} (her dense bloktan sonra; "
+            "56, 28, 14, 7 piksel → 224)\n(sabit 0–1 ölçeği: 0 = bastırılır, 1 = tam geçer; "
+            "panel başlığı = haritanın ham aralığı)")
+
+
+def plot_gradcam_grid(rows: list[dict], out_path, title: str | None = None):
     """Grad-CAM ızgarası: satırlar görüntüler; sütunlar "Orijinal" ve her model.
 
     Her satır bir dict:
@@ -109,8 +122,7 @@ def plot_gradcam_grid(rows: list[dict], out_path):
         return _message_figure("Grad-CAM için seçim kurallarına uyan test görüntüsü bulunamadı.", out_path)
     models = list(rows[0]["maps"])
     fig, axes = _image_grid(rows, ["Orijinal"] + [DISPLAY_NAMES.get(m, m) for m in models],
-                            "Grad-CAM: modelin tahmin ettiği sınıf için önem haritası\n"
-                            "(panel başlığı = tahmin; kırmızı ✗ = yanlış tahmin)", title_lines=2)
+                            title or gradcam_title(), title_lines=2)
     for r, row in enumerate(rows):
         for j, m in enumerate(models, start=1):
             ax = axes[r, j]
@@ -125,7 +137,7 @@ def plot_gradcam_grid(rows: list[dict], out_path):
     return save_figure(fig, out_path)
 
 
-def plot_cbam_maps(rows: list[dict], out_path):
+def plot_cbam_maps(rows: list[dict], out_path, title: str | None = None):
     """DenseNet121 + CBAM uzamsal dikkat haritaları: sütunlar "Orijinal", "CBAM 1" … "CBAM 4".
 
     Her satır bir dict: image, case_id, true, note (isteğe bağlı) — plot_gradcam_grid ile aynı — ve
@@ -137,9 +149,7 @@ def plot_cbam_maps(rows: list[dict], out_path):
         return _message_figure("CBAM haritaları için seçim kurallarına uyan test görüntüsü bulunamadı.", out_path)
     n_maps = len(rows[0]["maps"])
     fig, axes = _image_grid(rows, ["Orijinal"] + [f"CBAM {i}" for i in range(1, n_maps + 1)],
-                            "DenseNet121 + CBAM uzamsal dikkat haritaları (her dense bloktan sonra; "
-                            "56, 28, 14, 7 piksel → 224)\n(sabit 0–1 ölçeği: 0 = bastırılır, 1 = tam geçer; "
-                            "panel başlığı = haritanın ham aralığı)")
+                            title or cbam_title())
     for r, row in enumerate(rows):
         for j, mp in enumerate(row["maps"], start=1):
             mp = np.asarray(mp, dtype=np.float64)

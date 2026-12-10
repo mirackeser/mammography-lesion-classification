@@ -20,8 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.config import load_config  # noqa: E402
 from src.data.dataset import make_loaders  # noqa: E402
 from src.data.labels import CLASS_NAMES  # noqa: E402
-from src.evaluate import (build_pdf_comparison_table, build_seed_summary_table, check_runs_complete,  # noqa: E402
-                          compute_metrics, hierarchical_accuracy, per_class_table, predict)
+from src.evaluate import (build_pdf_comparison_table, build_seed_runs_table, build_seed_summary_table,  # noqa: E402
+                          check_runs_complete, compute_metrics, hierarchical_accuracy, per_class_table, predict)
 from src.models.factory import DISPLAY_NAMES, build_model  # noqa: E402
 from src.train import get_device  # noqa: E402
 from src.viz import (plot_confusion_matrix, plot_history, plot_history_overlay, plot_metric_bars,  # noqa: E402
@@ -72,11 +72,13 @@ def main() -> None:
         per_class_table(main_metrics[n]).to_csv(tables_dir / f"per_class_{n}.csv", encoding="utf-8")
         hist = pd.read_csv(runs_dir / run / "history.csv")
         histories[DISPLAY_NAMES[n]] = hist
-        plot_history(hist, f"{DISPLAY_NAMES[n]} eğitim eğrileri", figures_dir / f"history_{n}.png",
+        plot_history(hist, f"{DISPLAY_NAMES[n]} eğitim eğrileri (tohum {main_seed})", figures_dir / f"history_{n}.png",
                      color=color_for_model(n))
         cm = main_metrics[n]["confusion_matrix"]
-        plot_confusion_matrix(cm, CLASS_NAMES, figures_dir / f"cm_{n}_counts.png", normalize=False)
-        plot_confusion_matrix(cm, CLASS_NAMES, figures_dir / f"cm_{n}_normalized.png", normalize=True)
+        plot_confusion_matrix(cm, CLASS_NAMES, figures_dir / f"cm_{n}_counts.png", normalize=False,
+                              title=f"{DISPLAY_NAMES[n]} — Karışıklık matrisi (sayı) (tohum {main_seed})")
+        plot_confusion_matrix(cm, CLASS_NAMES, figures_dir / f"cm_{n}_normalized.png", normalize=True,
+                              title=f"{DISPLAY_NAMES[n]} — Karışıklık matrisi (satır normalize) (tohum {main_seed})")
         pred = pd.read_csv(pred_dir / f"{run}.csv")
         h = hierarchical_accuracy(pred["y_true"], pred["y_pred"])
         hier[DISPLAY_NAMES[n]] = {"Accuracy": main_metrics[n]["accuracy"],
@@ -86,15 +88,19 @@ def main() -> None:
         minutes[n] = total_s / 60
 
     # Ortak çıktılar
-    plot_history_overlay(histories, figures_dir / "history_all_models.png")
+    plot_history_overlay(histories, figures_dir / "history_all_models.png",
+                         title=f"Modellerin doğrulama eğrileri (tohum {main_seed})")
     table = build_pdf_comparison_table(main_metrics, minutes)
     table.to_csv(tables_dir / "pdf_comparison_table.csv", encoding="utf-8")
     build_seed_summary_table(metrics_by_run).to_csv(tables_dir / "seed_summary.csv", encoding="utf-8")
+    build_seed_runs_table(metrics_by_run, models, seeds).to_csv(tables_dir / "seed_runs.csv", index=False,
+                                                                encoding="utf-8")
     pd.DataFrame.from_dict(hier, orient="index").to_csv(tables_dir / "hierarchical_accuracy.csv",
                                                         encoding="utf-8")
-    plot_metric_bars(table, figures_dir / "macro_metrics_bars.png")
+    plot_metric_bars(table, figures_dir / "macro_metrics_bars.png",
+                     title=f"Test kümesi makro metrikleri (tohum {main_seed})")
     plot_per_class_f1({DISPLAY_NAMES[n]: main_metrics[n]["f1"] for n in models},
-                      figures_dir / "per_class_f1.png")
+                      figures_dir / "per_class_f1.png", title=f"Sınıf bazlı F1-Score (tohum {main_seed})")
 
     print(f"\nPDF karşılaştırma tablosu (ana tohum {main_seed}):")
     print(table.to_string())

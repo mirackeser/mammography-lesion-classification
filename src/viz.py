@@ -27,7 +27,7 @@ def plot_history(history, title: str, out_path, color: str | None = None):
     return save_figure(fig, out_path)
 
 
-def plot_history_overlay(histories: dict, out_path):
+def plot_history_overlay(histories: dict, out_path, title: str = "Modellerin doğrulama eğrileri"):
     """Modellerin doğrulama kaybı ve doğruluğu tek şekilde (anahtarlar görünen adlardır)."""
     fig, axes = plt.subplots(1, 2, figsize=(10, 4))
     for ax, (col, name) in zip(axes, [("val_loss", "Doğrulama kaybı"), ("val_acc", "Doğrulama doğruluğu")]):
@@ -37,12 +37,14 @@ def plot_history_overlay(histories: dict, out_path):
         ax.set_xlabel("Epoch")
         ax.set_ylabel(name)
         ax.legend()
-    fig.suptitle("Modellerin doğrulama eğrileri")
+    fig.suptitle(title)
     return save_figure(fig, out_path)
 
 
-def plot_confusion_matrix(cm, class_names, out_path, normalize: bool):
-    """normalize=True: satır normalize (satır toplamı 1; desteği 0 olan satır 0 kalır)."""
+def plot_confusion_matrix(cm, class_names, out_path, normalize: bool, title: str | None = None):
+    """normalize=True: satır normalize (satır toplamı 1; desteği 0 olan satır 0 kalır).
+
+    title verilmezse varsayılan başlık kullanılır (model adı ve tohum çağıran tarafından yazılır)."""
     cm = np.asarray(cm, dtype=float)
     if normalize:
         sums = cm.sum(axis=1, keepdims=True)
@@ -62,7 +64,7 @@ def plot_confusion_matrix(cm, class_names, out_path, normalize: bool):
     ax.set_yticks(range(len(class_names)), class_names)
     ax.set_xlabel("Tahmin edilen sınıf")
     ax.set_ylabel("Gerçek sınıf")
-    ax.set_title("Karışıklık matrisi (satır normalize)" if normalize else "Karışıklık matrisi (sayı)")
+    ax.set_title(title or ("Karışıklık matrisi (satır normalize)" if normalize else "Karışıklık matrisi (sayı)"))
     fig.colorbar(im, ax=ax, fraction=0.046)
     return save_figure(fig, out_path)
 
@@ -84,20 +86,20 @@ def _grouped_bars(ax, groups, series: dict, value_fmt: str | None):
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=n)
 
 
-def plot_metric_bars(table, out_path):
+def plot_metric_bars(table, out_path, title: str = "Test kümesi makro metrikleri"):
     """Dört makro metrik için model karşılaştırması (eğitim süresi satırı ayrı ölçek olduğundan çizilmez)."""
     sub = table.loc[_METRIC_ROWS]
     fig, ax = plt.subplots(figsize=(9, 4.8))
     _grouped_bars(ax, _METRIC_ROWS, {c: sub[c].tolist() for c in sub.columns}, ".3f")
     ax.set_ylabel("Değer")
-    ax.set_title("Test kümesi makro metrikleri")
+    ax.set_title(title)
     return save_figure(fig, out_path)
 
 
-def plot_per_class_f1(f1_by_model: dict, out_path):
+def plot_per_class_f1(f1_by_model: dict, out_path, title: str = "Sınıf bazlı F1-Score"):
     """Sınıf bazlı F1 değerleri (anahtarlar görünen model adlarıdır)."""
     fig, ax = plt.subplots(figsize=(9, 4.8))
     _grouped_bars(ax, list(CLASS_NAMES), f1_by_model, None)
     ax.set_ylabel("F1-Score")
-    ax.set_title("Sınıf bazlı F1-Score")
+    ax.set_title(title)
     return save_figure(fig, out_path)

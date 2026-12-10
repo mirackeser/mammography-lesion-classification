@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 import torch
 
-from src.evaluate import (build_pdf_comparison_table, build_seed_summary_table, check_runs_complete,
-                          compute_metrics, hierarchical_accuracy, per_class_table, predict)
+from src.evaluate import (build_pdf_comparison_table, build_seed_runs_table, build_seed_summary_table,
+                          check_runs_complete, compute_metrics, hierarchical_accuracy, per_class_table, predict)
 from src.models.factory import build_model
 
 YT, YP = [0, 0, 1, 1, 2, 2, 3, 3], [0, 1, 1, 1, 2, 3, 3, 3]
@@ -36,6 +36,35 @@ def test_pdf_comparison_table_labels_exact():
     assert list(t.index) == ["Accuracy", "Macro Precision", "Macro Recall", "Macro F1-Score", "Eğitim süresi"]
     assert list(t.columns) == ["DenseNet121", "EfficientNetB0", "DenseNet121 + CBAM"]
     assert t.loc["Accuracy", "DenseNet121"] == 0.75 and t.loc["Eğitim süresi", "EfficientNetB0"] == 12.3
+
+
+def test_pdf_comparison_table_corner_label_and_csv_header(tmp_path):
+    mets = {n: compute_metrics(YT, YP) for n in ("densenet121", "efficientnet_b0", "densenet121_cbam")}
+    t = build_pdf_comparison_table(mets, {n: 12.34 for n in mets})
+    assert t.index.name == "Performans Ölçütü"
+    assert "Eğitim süresi" in list(t.index)            # satır etiketi aynen kalır (birim raporda)
+    p = tmp_path / "t.csv"
+    t.to_csv(p, encoding="utf-8")
+    assert p.read_text(encoding="utf-8").splitlines()[0] == \
+        "Performans Ölçütü,DenseNet121,EfficientNetB0,DenseNet121 + CBAM"
+
+
+def test_seed_runs_table_rows_mean_and_std():
+    rng = np.random.default_rng(0)
+    keys = ("accuracy", "macro_precision", "macro_recall", "macro_f1")
+    models, seeds = ["densenet121", "densenet121_cbam"], [42, 43, 44]
+    runs = {(n, s): {k: float(rng.random()) for k in keys} for n in models for s in seeds}
+    t = build_seed_runs_table(runs, models, seeds)
+    assert list(t.columns) == ["Model", "Tohum", "Accuracy", "Macro Precision", "Macro Recall", "Macro F1-Score"]
+    assert len(t) == 2 * (3 + 2)                                   # model başına 3 tohum + Ortalama + Std
+    row = t[(t["Model"] == "DenseNet121 + CBAM") & (t["Tohum"] == 43)].iloc[0]
+    assert row["Accuracy"] == round(runs[("densenet121_cbam", 43)]["accuracy"], 4)
+    assert row["Macro F1-Score"] == round(runs[("densenet121_cbam", 43)]["macro_f1"], 4)
+    sub = t[t["Model"] == "DenseNet121"]
+    assert list(sub["Tohum"]) == [42, 43, 44, "Ortalama", "Std (ddof=1)"]
+    acc = np.array([runs[("densenet121", s)]["accuracy"] for s in seeds])
+    assert sub.iloc[3]["Accuracy"] == round(acc.mean(), 4)
+    assert sub.iloc[4]["Accuracy"] == round(acc.std(ddof=1), 4)
 
 
 def test_seed_summary_mean_std():
