@@ -2,7 +2,8 @@
 
 Ana tohumun (cfg["train"]["main_seed"]) checkpoint'leri ve tahmin dosyaları kullanılır; önce
 scripts/evaluate_all.py çalıştırılmış olmalıdır. Çıktılar (cfg["paths"]["figures_dir"] altında):
-  gradcam_grid.png, cbam_spatial_maps.png, embedding_pca.png, embedding_tsne.png, error_gallery.png
+  gradcam_grid.png, cbam_spatial_maps.png (+ sınıf başına gradcam_grid_<sınıf>.png, cbam_spatial_maps_<sınıf>.png),
+  embedding_pca.png, embedding_tsne.png, error_gallery.png
 
 Kullanım:
   python scripts/explain.py
@@ -27,15 +28,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.config import load_config  # noqa: E402
 from src.data.dataset import CBISDataset  # noqa: E402
 from src.explain import (GradCAM, align_predictions, best_model_by_macro_f1, cbam_spatial_maps,  # noqa: E402
-                         embed_2d, extract_features, first_wrong, select_cases)
+                         embed_2d, extract_features, sample_wrong_by_class, select_cases)
+from src.data.labels import CLASS_NAMES  # noqa: E402
 from src.models.factory import DISPLAY_NAMES, build_model  # noqa: E402
 from src.train import get_device  # noqa: E402
-from src.viz_explain import (plot_cbam_maps, plot_embedding, plot_error_gallery,  # noqa: E402
-                             plot_gradcam_grid)
+from src.viz_explain import (cbam_title, gradcam_title, plot_cbam_maps, plot_embedding,  # noqa: E402
+                             plot_error_gallery, plot_gradcam_grid)
 
 CBAM_MODEL = "densenet121_cbam"
 GROUP_NOTES = {"all_correct": "üç model doğru", "cbam_wrong": "CBAM yanlış"}
-GALLERY_SIZE = 16
+GALLERY_PER_CLASS = 4
+GALLERY_SEED = 0
+CLASS_SLUGS = ["benign_mass", "malignant_mass", "benign_calcification", "malignant_calcification"]
 
 
 def load_model(name: str, cfg: dict, ckpt: Path, device: torch.device) -> torch.nn.Module:
@@ -109,10 +113,19 @@ def main() -> None:
             row["maps"][m] = cam(x, class_idx=pred)          # hedef = modelin tahmin ettiği sınıf
             row["preds"][m] = pred
         cam.remove()
-    plot_gradcam_grid(rows, figures / "gradcam_grid.png")
+    scope = f" (tohum {seed})"
+    plot_gradcam_grid(rows, figures / "gradcam_grid.png", title=gradcam_title(scope))
     cbam_rows = [{"image": r["image"], "case_id": r["case_id"], "true": r["true"], "note": r["note"],
                   "maps": cbam_spatial_maps(nets[CBAM_MODEL], x)} for r, x in zip(rows, inputs)]
-    plot_cbam_maps(cbam_rows, figures / "cbam_spatial_maps.png")
+    plot_cbam_maps(cbam_rows, figures / "cbam_spatial_maps.png", title=cbam_title(scope))
+    # Sınıf başına ayrı şekiller: 16 satırlık şekil rapor sayfasında okunmaz; her biri o sınıfın 4 satırı
+    for k, slug in enumerate(CLASS_SLUGS[:num_classes]):
+        idx = [i for i, r in enumerate(rows) if r["true"] == k]
+        cls_scope = f" — {CLASS_NAMES[k]} (tohum {seed})"
+        plot_gradcam_grid([rows[i] for i in idx], figures / f"gradcam_grid_{slug}.png",
+                          title=gradcam_title(cls_scope))
+        plot_cbam_maps([cbam_rows[i] for i in idx], figures / f"cbam_spatial_maps_{slug}.png",
+                       title=cbam_title(cls_scope))
     counts = sel["group"].value_counts()
     print(f"  Grad-CAM/CBAM: {len(sel)} görüntü ({counts.get('all_correct', 0)} üç model doğru, "
           f"{counts.get('cbam_wrong', 0)} CBAM yanlış)")
@@ -128,19 +141,20 @@ def main() -> None:
         labels = y
     for method, label in (("pca", "PCA"), ("tsne", "t-SNE")):
         emb = {m: embed_2d(feats[m], method) for m in models}
-        plot_embedding(emb, labels, f"Son katman öncesi özellikler, {label} (test kümesi, n = {len(labels)})",
+        plot_embedding(emb, labels, f"Son katman öncesi özellikler, {label} (test kümesi, n = {len(labels)}, tohum {seed})",
                        figures / f"embedding_{method}.png")
     print(f"  PCA/t-SNE: özellik boyutları {', '.join(f'{DISPLAY_NAMES[m]} {f.shape[1]}' for m, f in feats.items())}")
 
-    # 3) Hata galerisi: macro F1'i en yüksek modelin ilk 16 yanlışı (case_id sırasıyla)
+    # 3) Hata galerisi: macro F1'i en yüksek modelin yanlışları; her gerçek sınıftan tohumlu rastgele örnek
     best, best_f1 = best_model_by_macro_f1(aligned, models, num_classes)
-    wrong = first_wrong(aligned, best, GALLERY_SIZE)
+    wrong = sample_wrong_by_class(aligned, best, GALLERY_PER_CLASS, num_classes, GALLERY_SEED)
     n_wrong = int((aligned[best] != aligned["y_true"]).sum())
     items = [{"image": read_gray(image_dir, cid), "case_id": cid, "true": int(y), "pred": int(p)}
              for cid, y, p in zip(wrong["case_id"], wrong["y_true"], wrong[best])]
     plot_error_gallery(items, figures / "error_gallery.png",
-                       title=f"Hata galerisi: {DISPLAY_NAMES[best]} (en yüksek macro F1 = {best_f1:.3f})\n"
-                             f"case_id sırasıyla ilk {len(items)} yanlış tahmin (toplam {n_wrong} yanlış)")
+                       title=f"Hata galerisi: {DISPLAY_NAMES[best]} (en yüksek macro F1 = {best_f1:.3f}, tohum {seed})\n"
+                             f"her gerçek sınıftan rastgele en çok {GALLERY_PER_CLASS} yanlış tahmin "
+                             f"(tohum {GALLERY_SEED}); toplam {n_wrong} yanlış, {len(items)} gösterildi")
     print(f"  Hata galerisi: {DISPLAY_NAMES[best]} (macro F1 {best_f1:.3f}), "
           f"{len(items)}/{n_wrong} yanlış gösterildi")
     print(f"Şekiller: {figures}  ({time.perf_counter() - t0:.1f} s)")
