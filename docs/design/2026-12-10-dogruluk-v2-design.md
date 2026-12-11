@@ -146,3 +146,21 @@
 ## 11. Uygulayıcıya bırakılanlar
 
 Kodun yapısı ve test adları uygulayıcıya bırakılır. Sayısal değerler ve arama kuralı bu dokümandaki gibidir.
+
+## 12. Ekstra: sızıntı karşılaştırma deneyi (kullanıcı 2026-12-11'de onayladı)
+
+**Neden:**
+- Hoca yaklaşık %95 doğruluk bekliyor.
+- Bu veri setinde yüksek sayı bildiren çalışmaların bir kısmında hasta veya görüntü sızıntısı var.
+- Bu deney, doğruluk farkının nereden geldiğini ölçerek gösterir. Asıl sonuçların yerine geçmez; yalnızca açıklama amaçlıdır.
+
+**Kurulum:**
+- **Bölme:** Aynı manifest kullanılır. Hasta kimliği yok sayılarak görüntü düzeyinde, sınıf katmanlı, rastgele %70/%15/%15 bölme yapılır (tohum 2026). Bu bölme `data/splits_leaky.csv` dosyasına yazılır.
+- **Raporlanan sızıntı ölçüsü:** Eğitim ile test arasında ortak hasta sayısı ve ortak görüntü oranı.
+- **Eğitim:** v2 protokolüyle (aramanın seçtiği config) tek koşu yapılır: DenseNet121, tohum 42. Yalnızca bölme dosyası farklıdır. Sınıf ağırlıkları sızıntılı eğitim kümesinden hesaplanır.
+- **Değerlendirme:** Sızıntılı test kümesinde yapılır. Sonuç, aynı modelin doğru bölmedeki (v2, DenseNet121, tohum 42) test sonucuyla yan yana konur.
+- **Çıktılar:** `outputs/leaky/` ve `outputs/leaky/tables/leakage_comparison.csv`. Sütunlar: Bölme, Ortak hasta, Accuracy, Macro F1.
+
+**Kaçınılacaklar:**
+- Bu sonuç ana tabloya, PDF tablosuna veya "en iyi model" seçimine hiçbir şekilde girmez.
+- Başlıklarda ve tabloda "sızıntılı (geçersiz) bölme" diye açıkça etiketlenir.
