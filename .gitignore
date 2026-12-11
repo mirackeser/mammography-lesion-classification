@@ -7,3 +7,7 @@ outputs/runs/**/*.pt
 outputs/smoke/
 *.zip
 .DS_Store
+
+
+# Duman testi çıktıları (scripts/run_v2_chain.sh --smoke)
+outputs/smoke_search/

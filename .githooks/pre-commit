@@ -1,0 +1,21 @@
+#!/bin/sh
+# Commit öncesi kalite kapısı: kod, config, betik ya da test değiştiyse test takımı yeşil olmadan commit atılamaz.
+# Yalnızca belge (ör. .md) değişen commit'lerde testler atlanır. Etkinleştirme: git config core.hooksPath .githooks
+set -eu
+
+if ! git diff --cached --name-only --diff-filter=ACMRD | grep -Eq '\.(py|ya?ml|sh|toml|cfg|ini|ipynb)$|^\.githooks/'; then
+  exit 0
+fi
+
+cd "$(git rev-parse --show-toplevel)"
+PYTHON=.venv/bin/python
+if [ ! -x "$PYTHON" ]; then
+  echo "pre-commit: $PYTHON bulunamadı; önce sanal ortamı kurun (uv venv && uv pip install -r requirements.txt)." >&2
+  exit 1
+fi
+
+echo "pre-commit: test takımı çalışıyor..."
+if ! PYTORCH_ENABLE_MPS_FALLBACK=1 "$PYTHON" -m pytest -q -x -W error::UserWarning -p no:cacheprovider; then
+  echo "pre-commit: testler kırmızı — commit reddedildi. Testleri düzeltin; --no-verify kullanmayın." >&2
+  exit 1
+fi
