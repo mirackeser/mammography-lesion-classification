@@ -164,3 +164,28 @@ Kodun yapısı ve test adları uygulayıcıya bırakılır. Sayısal değerler v
 **Kaçınılacaklar:**
 - Bu sonuç ana tabloya, PDF tablosuna veya "en iyi model" seçimine hiçbir şekilde girmez.
 - Başlıklarda ve tabloda "sızıntılı (geçersiz) bölme" diye açıkça etiketlenir.
+
+## 13. İki aşamalı ince ayar ve topluluk seçenekleri (2026-12-11)
+
+Kullanıcının önceki projesinden (beyin MRI) alınan iki fikir ve bunlara ek olarak tohum topluluğu. Üçü de PDF'in sabit ayarlarını değiştirmez ve yalnızca doğrulama setiyle seçilir.
+
+**13.1 İki aşamalı ince ayar (arama adımı R6).**
+- **Yeni ayar:** `train.freeze_backbone_epochs: K`. Varsayılanı 0'dır; bu durumda v1 davranışı aynen korunur.
+- **İlk K epoch:**
+  - ImageNet'ten gelen omurga parametreleri donuk kalır. Bunlar `features` altındaki parametrelerdir; CBAM modülleri hariçtir.
+  - Donuk omurga eval modunda çalışır, böylece BatchNorm istatistikleri değişmez.
+  - Yalnızca yeni katmanlar öğrenir: sınıflandırıcı ve CBAM.
+- **K+1. epoch'tan itibaren** bütün ağ eğitilir.
+- **Değişmeyenler:** optimizer baştan sona Adam ve lr 1e-4'tür (PDF). Epoch sayımı, early stopping ve checkpoint kuralları değişmez.
+- **Arama adımı:** R6 = `{"train.freeze_backbone_epochs": 3}`, R5'ten sonra aynı açgözlü kabul kuralıyla (≥ 0,005) denenir. Değer 3, çünkü v1'de en iyi epoch'lar 2–6 aralığındaydı; ısınma bundan kısa olmalı.
+
+**13.2 Topluluk adayları (eğitim gerektirmez).**
+`selection_val.csv`'deki adaylar şunlar olur:
+- üç tek model (ana tohum);
+- **Topluluk (eşit):** mevcut soft voting;
+- **Topluluk (doğrulama F1 ağırlıklı):** ağırlıklar, her modelin doğrulama macro F1'inin normalize edilmiş halidir;
+- **Tohum topluluğu (3 model × 3 tohum, eşit):** dokuz koşunun olasılık ortalaması.
+
+Seçim doğrulama macro F1'e göre yapılır. Her adayın test sonucu `ensemble.csv`'de raporlanır.
+
+**Açıklama yükümlülüğü:** F1 ağırlıkları doğrulama setinden hesaplanır ve aynı sette karşılaştırılır. Bu, doğrulama skorunda küçük bir iyimserlik yaratır; raporda belirtilir. Test seti hiçbir seçimde kullanılmaz.
