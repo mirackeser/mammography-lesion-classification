@@ -32,6 +32,7 @@ import torch  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.config import load_config  # noqa: E402
 from src.data.dataset import make_loaders  # noqa: E402
+from src.data.split import limit_per_split  # noqa: E402
 from src.evaluate import compute_metrics, predict  # noqa: E402
 from src.models.factory import build_model_from_cfg  # noqa: E402
 from src.search import (HIRES_PROBE_MODEL, HIRES_SIZE, SEARCH_MODEL, SEARCH_SEED, STEPS, VERIFY_SEED,  # noqa: E402
@@ -53,7 +54,7 @@ def parse_args() -> argparse.Namespace:
                     help="seçilen config'lerdeki çıktı yollarının kökü (runs, predictions, …, hires448/…)")
     ap.add_argument("--max-epochs", type=int, help="yalnızca duman testi")
     ap.add_argument("--min-epochs", type=int, help="yalnızca duman testi")
-    ap.add_argument("--limit", type=int, help="her kümeden ilk N örnek (yalnızca duman testi)")
+    ap.add_argument("--limit", type=int, help="her kümeden en çok N örnek, sınıf başına eşit (yalnızca duman testi)")
     return ap.parse_args()
 
 
@@ -163,7 +164,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     splits = pd.read_csv(base["paths"]["splits"])
     if a.limit:
-        splits = splits.groupby("split", group_keys=False).head(a.limit)
+        splits = limit_per_split(splits, a.limit, base["data"]["num_classes"])
     device = get_device()
     runner = StepRunner(training_config(base, a), splits, out, device)
     print(f"Arama: {SEARCH_MODEL}, tohum {SEARCH_SEED}, {len(STEPS)} adım, cihaz {device}, "
@@ -217,7 +218,7 @@ def main() -> None:
     (out / "search_summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
 
     print("\nArama sonuçları (yalnızca doğrulama seti):")
-    print(table.to_string(index=False, float_format=lambda v: f"{v:.4f}"))
+    print(table.drop(columns="overrides").to_string(index=False, float_format=lambda v: f"{v:.4f}"))
     print(f"\nKabul edilenler (taban {STEPS[0][0]} üzerine): {json.dumps(accepted, ensure_ascii=False)}")
     print(f"Kazanan {winner['step']}, ikinci aday {summary['runner_up']}; "
           f"iki tohum ortalaması: {', '.join(f'{k} {sum(v) / len(v):.4f}' for k, v in candidates.items())}")

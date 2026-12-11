@@ -59,3 +59,15 @@ def make_patient_split(manifest: pd.DataFrame, ratios=(0.70, 0.15, 0.15), seed: 
         if score < best_score:
             best, best_score = cand, score
     return best
+
+
+def limit_per_split(splits: pd.DataFrame, n: int, num_classes: int = 4) -> pd.DataFrame:
+    """Duman testi için her kümeden en çok n örnek: her sınıftan ilk n // num_classes satır (özgün sıra korunur).
+
+    splits.csv sınıfa göre sıralı olduğundan kümelerin ilk n satırı yalnızca kitle sınıflarını içerir ve sınıf
+    ağırlıkları hesaplanamaz; sınıf başına seçim her sınıfın bulunmasını sağlar.
+    """
+    per_class = n // num_classes
+    if per_class < 1:
+        raise ValueError(f"limit ({n}) sınıf sayısından ({num_classes}) küçük olamaz")
+    return splits.groupby(["split", "label"], group_keys=False, sort=False).head(per_class).sort_index()
